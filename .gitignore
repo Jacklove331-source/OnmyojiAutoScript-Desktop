@@ -1,0 +1,33 @@
+# Python / OAS 运行期与隐私文件
+__pycache__/
+*.py[cod]
+*.log
+oas/log/
+oas/screenshots/
+oas/toolkit/
+oas/config/*.json
+!oas/config/template*.json
+!oas/config/findjade/find_jade.json
+oas/config/*.yaml
+!oas/config/*.example.yaml
+!oas/config/deploy.*.yaml
+oas/config/*.ini
+!oas/config/template.ini
+oas/config/*.key
+oas/config/backup/
+oas/config/workbench/
+oas/data/frog_oas/
+oas/module/config/argument/setting.json
+oas/module/config/i18n/*.json
+
+# Flutter / OASX 构建缓存
+oasx/build/
+oasx/.dart_tool/
+oasx/windows/flutter/ephemeral/
+oasx/.flutter-plugins
+oasx/.flutter-plugins-dependencies
+*.pdb
+*.zip
+.idea/
+.vscode/
+Thumbs.db

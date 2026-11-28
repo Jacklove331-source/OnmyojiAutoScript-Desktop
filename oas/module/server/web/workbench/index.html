@@ -1,0 +1,2290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>阴阳师工作台 · 本地档案与数值分析</title>
+<style>
+  :root{
+    --ink:#1c1611; --ink2:#3b2f25; --ink3:#73614c;
+    --paper:#efe5d0; --paper2:#f7eeda; --paper3:#fffcf4;
+    --gold:#b7892f; --gold2:#d9b45a; --gold3:#efdfb4;
+    --red:#a83a2c; --red2:#c3543f;
+    --jade:#3a6b57; --line:#dbcbae; --line2:#e9dcc3;
+    --mono:Consolas,"Cascadia Mono","Courier New",monospace;
+    --serif:"Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC","KaiTi","Microsoft YaHei",serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; font:14px/1.62 "Microsoft YaHei","PingFang SC",system-ui,sans-serif; color:var(--ink);
+    background:var(--paper);
+    background-image:
+      radial-gradient(circle at 18% 4%, rgba(183,137,47,.07), transparent 44%),
+      radial-gradient(circle at 84% 0%, rgba(168,58,44,.05), transparent 40%);
+    background-attachment:fixed;
+  }
+  a{color:#8a5a1c}
+  .muted{color:var(--ink3);font-size:12.5px}
+  .num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+
+  /* ---------- 左侧固定导航 ---------- */
+  #side{
+    position:fixed; inset:0 auto 0 0; width:236px; z-index:30; display:flex; flex-direction:column;
+    background:#17110c;
+    background-image:
+      radial-gradient(circle at 12% 0%, rgba(217,180,90,.13), transparent 46%),
+      linear-gradient(180deg,#1d1610,#120d09);
+    border-right:1px solid rgba(217,180,90,.28); color:#e7dcc6;
+  }
+  .brand{display:flex;gap:10px;align-items:center;padding:16px 16px 14px;border-bottom:1px solid rgba(217,180,90,.18)}
+  .seal{width:36px;height:36px;flex:none;border-radius:3px;background:var(--red);color:#f6e8cf;
+        display:grid;place-items:center;font:600 20px/1 var(--serif);
+        box-shadow:inset 0 0 0 1px rgba(255,255,255,.25), 0 1px 4px rgba(0,0,0,.4)}
+  .brand .t{font:600 17px/1.25 var(--serif);letter-spacing:2px;color:#f0e3c4}
+  .brand .s{font-size:11px;color:#a8967a;letter-spacing:1px;margin-top:3px}
+  .nav-scroll{flex:1;overflow:auto;padding:8px 8px 18px;scrollbar-width:thin}
+  .nav-scroll::-webkit-scrollbar{width:6px}
+  .nav-scroll::-webkit-scrollbar-thumb{background:rgba(217,180,90,.3);border-radius:3px}
+  .ng{margin:11px 0 2px}
+  .ng-t{font-size:10.5px;letter-spacing:2px;color:#a58c5e;padding:0 10px 5px;display:flex;align-items:center;gap:6px}
+  .ng-t::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,rgba(217,180,90,.35),transparent)}
+  .ng-list{display:block}
+  .nav-scroll a{
+    display:block;padding:6px 10px 6px 12px;margin:1px 0;color:#d9cdb6;text-decoration:none;
+    font-size:13.5px;border-radius:5px;border-left:2px solid transparent;transition:.12s;
+  }
+  .nav-scroll a:hover{background:rgba(217,180,90,.1);color:#f3e7c8}
+  .nav-scroll a.active{background:rgba(217,180,90,.15);border-left-color:var(--gold2);color:#f8eed6;font-weight:600}
+  .side-foot{padding:10px 16px 14px;font-size:11px;line-height:1.7;color:#8b7756;border-top:1px solid rgba(217,180,90,.16)}
+
+  /* ---------- 顶部状态条 ---------- */
+  #shell{margin-left:236px;min-height:100vh;display:flex;flex-direction:column;min-width:0}
+  .topbar{
+    position:sticky;top:0;z-index:20;display:flex;gap:12px;align-items:center;justify-content:space-between;
+    flex-wrap:wrap;padding:9px 24px;background:rgba(239,229,208,.95);backdrop-filter:blur(6px);
+    border-bottom:1px solid var(--line);box-shadow:0 3px 0 -1px rgba(183,137,47,.4);
+  }
+  .crumb{font:600 15px/1.2 var(--serif);letter-spacing:1.5px;display:flex;align-items:center;gap:9px;min-width:0}
+  .crumb .dot{width:7px;height:7px;flex:none;transform:rotate(45deg);background:var(--red)}
+  .crumb span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .stats{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+  .chip{display:inline-flex;gap:5px;align-items:center;padding:2px 9px;border:1px solid var(--line);
+        border-radius:999px;background:var(--paper3);font-size:12px;color:var(--ink2);white-space:nowrap}
+  .chip b{font-weight:600;color:var(--ink)}
+  .chip.gold{border-color:var(--gold3);background:#fff8e6}
+
+  main{padding:16px 24px 70px;max-width:1360px;width:100%}
+
+  /* ---------- 区块 ---------- */
+  .sec{margin:0 0 24px;scroll-margin-top:74px}
+  .sec-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:9px;
+            border-bottom:1px solid var(--line2);padding-bottom:6px}
+  h2{margin:0;font:600 17px/1.3 var(--serif);letter-spacing:1.5px;position:relative;padding-left:12px}
+  h2::before{content:"";position:absolute;left:0;top:2px;bottom:2px;width:3px;background:var(--red)}
+  h3{margin:0 0 8px;font:600 14px/1.4 var(--serif);letter-spacing:1px;color:var(--ink2)}
+  .sec-head .note{font-size:12px;color:var(--ink3)}
+  .sec:target h2{color:var(--red)}
+  .sec:target .card{box-shadow:0 0 0 2px rgba(183,137,47,.22),0 2px 10px rgba(70,50,25,.06)}
+  .card{background:var(--paper3);border:1px solid var(--line);border-radius:8px;padding:14px 16px;
+        box-shadow:0 1px 0 #fff inset,0 2px 10px rgba(70,50,25,.05);position:relative}
+  .card+.card{margin-top:12px}
+  .card.flush{padding:0;overflow:hidden}
+
+  /* ---------- 指标卡 ---------- */
+  .kpi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(156px,1fr));gap:10px}
+  .kpi{background:linear-gradient(180deg,#fffdf6,#f9f2e2);border:1px solid var(--line2);border-radius:7px;
+       padding:9px 12px;position:relative;overflow:hidden}
+  .kpi::after{content:"";position:absolute;right:-16px;top:-16px;width:36px;height:36px;transform:rotate(45deg);
+              background:rgba(183,137,47,.1)}
+  .kpi .k{font-size:11.5px;color:var(--ink3);letter-spacing:.5px}
+  .kpi .v{font:700 21px/1.3 var(--mono);color:var(--ink);margin-top:1px}
+  .kpi .v.sm{font-size:15px;font-family:inherit;font-weight:600}
+  .kpi .s{font-size:11.5px;color:var(--ink3);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* ---------- 表单与按钮 ---------- */
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 11px}
+  .row:last-child{margin-bottom:0}
+  .row.tight{margin-bottom:7px}
+  .row label{font-size:12.5px;color:var(--ink3);display:inline-flex;gap:6px;align-items:center}
+  input,select{
+    font:13px/1.5 inherit;color:var(--ink);background:#fffdf6;border:1px solid var(--line);
+    border-radius:5px;padding:5px 8px;outline:none;transition:.12s;max-width:100%;
+  }
+  input:focus,select:focus{border-color:var(--gold);box-shadow:0 0 0 2px rgba(183,137,47,.16)}
+  input[type=number]{width:96px}
+  button,.btn-link{
+    font:13px/1.5 inherit;cursor:pointer;border:1px solid var(--line);background:#fffdf6;color:var(--ink2);
+    border-radius:5px;padding:5px 11px;transition:.12s;text-decoration:none;display:inline-block;
+  }
+  button:hover,.btn-link:hover{border-color:var(--gold);color:var(--ink)}
+  button:disabled{opacity:.5;cursor:not-allowed;border-color:var(--line)}
+  button.primary{background:var(--red);border-color:var(--red);color:#fdf2e2;font-weight:600}
+  button.primary:hover:not(:disabled){background:#94301f;border-color:#94301f;color:#fff}
+  button.sm,.btn-link.sm{padding:2px 8px;font-size:12px}
+  button:focus-visible,.btn-link:focus-visible{outline:2px solid var(--gold2);outline-offset:1px}
+  .btn-link{font-size:12.5px;padding:4px 10px}
+  label.file input[type=file]{font-size:12px;max-width:210px}
+  .sep{width:1px;height:18px;background:var(--line2);margin:0 2px}
+  .right{margin-left:auto}
+
+  /* ---------- 表格 ---------- */
+  .tbl-wrap{overflow:auto;border:1px solid var(--line2);border-radius:6px;max-height:580px;background:#fffdf6}
+  table.tbl{width:100%;border-collapse:collapse;font-size:13px}
+  table.tbl th{
+    position:sticky;top:0;z-index:2;background:#f0e5cf;color:var(--ink2);font-weight:600;text-align:left;
+    padding:7px 9px;border-bottom:1px solid var(--line);white-space:nowrap;cursor:pointer;user-select:none;
+  }
+  table.tbl th:hover{color:var(--red)}
+  table.tbl td{padding:6px 9px;border-bottom:1px solid #f1e8d6;vertical-align:top}
+  table.tbl tbody tr:last-child td{border-bottom:0}
+  table.tbl tbody tr:hover{background:#fbf4e4}
+  table.tbl tr.clickable{cursor:pointer}
+  table.tbl th.num{text-align:right}
+  table.tbl td.num{text-align:right}
+  .ell{display:inline-block;max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+  .tbl-wrap .state{margin:10px}
+
+  /* ---------- 三态 ---------- */
+  .state{display:flex;gap:10px;align-items:flex-start;padding:13px 14px;border:1px dashed var(--line);
+         border-radius:6px;background:rgba(255,253,246,.65);color:var(--ink3);font-size:13px}
+  .state .ico{width:18px;height:18px;flex:none;border-radius:50%;margin-top:1px;
+              display:grid;place-items:center;font:700 11px/1 var(--mono)}
+  .state.loading .ico{border:2px solid var(--gold);border-top-color:transparent;animation:spin .9s linear infinite;background:none}
+  .state.error{border-color:#e2b7ad;background:#fdf1ee;color:#8c3227}
+  .state.error .ico{border:0;background:var(--red);color:#fff}
+  .state.empty .ico{border:0;background:#e6d7b6;color:#765f36}
+  .state .body{flex:1;min-width:0}
+  .state .body b{color:inherit}
+  .state .body .sub{display:block;font-size:12px;opacity:.85;margin-top:2px}
+  .state .act{margin-top:8px;display:flex;gap:8px;flex-wrap:wrap}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* ---------- 标签 ---------- */
+  .tag{display:inline-block;padding:1px 7px;border-radius:3px;font-size:11.5px;border:1px solid transparent;white-space:nowrap}
+  .tag.keep{background:#e4efe2;color:#2c6047;border-color:#c8ddc4}
+  .tag.observe{background:#fbf0d5;color:#87631a;border-color:#eeddb0}
+  .tag.discard{background:#fbe6e2;color:#913528;border-color:#efccc4}
+  .tag.plan_strengthen{background:#e8eef7;color:#34567f;border-color:#cfdcee}
+  .tag.plan_recycle{background:#f3e6ef;color:#743c62;border-color:#e3cbd9}
+  .tag.ignore,.tag.ignored{background:#eeeae2;color:#6b6153;border-color:#ddd5c8}
+  .tag.open{background:#fbf0d5;color:#87631a;border-color:#eeddb0}
+  .tag.done{background:#e4efe2;color:#2c6047;border-color:#c8ddc4}
+  .tag.active{background:#f6e3df;color:#8c3227;border-color:#e8c4bb}
+  .tag.ok{background:#e4efe2;color:#2c6047;border-color:#c8ddc4}
+  .tag.bad{background:#fbe6e2;color:#913528;border-color:#efccc4}
+  .tag.idle{background:#eeeae2;color:#6b6153;border-color:#ddd5c8}
+  .tag.mini{font-size:11px;padding:0 5px}
+  .tag[data-act]{cursor:pointer}
+  .tag[data-act]:hover{filter:brightness(.96);box-shadow:0 0 0 2px rgba(183,137,47,.16)}
+
+  /* ---------- 图表 ---------- */
+  .bars{display:flex;gap:5px;align-items:flex-end;height:78px;margin:6px 2px 24px;overflow-x:auto;padding-bottom:2px}
+  .bar{flex:0 0 30px;background:linear-gradient(180deg,var(--gold2),#a8792a);border-radius:2px 2px 0 0;
+       opacity:.85;position:relative}
+  .bar:hover{opacity:1}
+  .bar span{position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);font-size:9.5px;color:var(--ink3);white-space:nowrap}
+  .meter{display:grid;grid-template-columns:112px 1fr 58px;gap:8px;align-items:center;margin:4px 0}
+  .meter .lab{font-size:12.5px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .meter .track{height:8px;background:#eee1c8;border-radius:4px;overflow:hidden}
+  .meter .fill{display:block;height:100%;background:linear-gradient(90deg,var(--gold),var(--red2));border-radius:4px}
+  .meter .num{font-size:12.5px}
+
+  /* ---------- 详情 ---------- */
+  .detail-head{display:flex;gap:14px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;
+               padding-bottom:10px;margin-bottom:10px;border-bottom:1px dashed var(--line)}
+  .detail-head .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .score-badge{display:flex;align-items:baseline;gap:5px;font:700 28px/1 var(--mono);color:var(--red)}
+  .score-badge small{font:12px/1.3 inherit;color:var(--ink3);max-width:180px;display:block}
+  .score-badge span{font:12px/1 inherit;color:var(--ink3)}
+  .two-col{display:grid;grid-template-columns:1.25fr 1fr;gap:16px;align-items:start}
+  .sub-block{border:1px solid var(--line2);border-radius:6px;padding:10px 12px;background:#fffdf7}
+  .kv{display:grid;grid-template-columns:92px 1fr;gap:4px 10px;font-size:13px}
+  .kv dt{color:var(--ink3)}
+  .kv dd{margin:0;word-break:break-all}
+  .kv dd.panel-v{text-align:left;font-family:var(--mono)}
+  .formula{max-height:4.4em;overflow:hidden;position:relative}
+
+  /* ---------- Toast ---------- */
+  #toasts{position:fixed;right:18px;bottom:18px;z-index:80;display:flex;flex-direction:column;gap:8px;
+          max-width:min(92vw,400px)}
+  .toast{background:#1e1710;color:#f3e8cf;border-left:3px solid var(--gold2);border-radius:5px;
+         padding:9px 13px;font-size:13px;box-shadow:0 6px 20px rgba(30,20,10,.3);animation:tin .18s ease-out}
+  .toast.ok{border-left-color:#7cb596}
+  .toast.err{border-left-color:#e05a45;background:#2a1512}
+  .toast.fade{opacity:0;transform:translateY(6px);transition:.25s}
+  @keyframes tin{from{opacity:0;transform:translateY(8px)}}
+
+  /* ---------- 响应式：窄屏单列 ---------- */
+  @media (max-width:980px){
+    #side{position:static;width:auto;height:auto;flex-direction:column}
+    .brand{padding:10px 14px}
+    .brand .s{display:none}
+    .nav-scroll{display:flex;gap:12px;overflow-x:auto;padding:0 10px 9px;flex:none}
+    .ng{flex:none;margin:0}
+    .ng-t{padding:0 2px 3px;font-size:10px}
+    .ng-t::after{display:none}
+    .ng-list{display:flex;gap:6px}
+    .nav-scroll a{white-space:nowrap;padding:4px 9px;border-left:0;
+                 border:1px solid rgba(217,180,90,.22);border-radius:999px}
+    .nav-scroll a.active{border-color:var(--gold2)}
+    .side-foot{display:none}
+    #shell{margin-left:0}
+    .topbar{position:static}
+    .sec{scroll-margin-top:10px}
+  }
+  @media (max-width:720px){
+    main{padding:12px 12px 50px}
+    .topbar{padding:8px 12px;gap:8px}
+    .crumb{font-size:14px}
+    .chip{font-size:11.5px;padding:2px 7px}
+    .card{padding:11px 12px}
+    .kpi-grid{grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:8px}
+    .two-col{grid-template-columns:1fr}
+    .row{gap:7px}
+    .ell{max-width:170px}
+    .meter{grid-template-columns:88px 1fr 50px}
+    .hide-m{display:none}
+    table.tbl th,table.tbl td{padding:5px 6px}
+    .tbl-wrap{border-radius:5px}
+    /* 720px 以下待办表改卡片式：关键操作始终可见、可点 */
+    .todo-tbl thead{display:none}
+    .todo-tbl tbody tr{display:block;margin:8px 4px;padding:8px 10px;border:1px solid var(--line2);
+                       border-radius:6px;background:#fffdf6}
+    .todo-tbl tbody tr:hover{background:#fffdf6}
+    .todo-tbl tbody td{display:flex;gap:10px;justify-content:space-between;align-items:flex-start;
+                       border:0;padding:3px 0;text-align:right;white-space:normal}
+    .todo-tbl tbody td::before{content:attr(data-label);flex:none;color:var(--ink3);font-size:12px;text-align:left}
+    .todo-tbl tbody td.todo-ops{justify-content:flex-start;flex-wrap:wrap;border-top:1px dashed var(--line);
+                                margin-top:5px;padding-top:7px;text-align:left}
+    .todo-tbl tbody td.todo-ops::before{display:none}
+    .todo-tbl tbody td.todo-ops button{margin-right:4px}
+    .todo-tbl tbody td[colspan]{display:block}
+    .todo-tbl tbody td[colspan]::before{display:none}
+    .todo-tbl tbody td.hide-m{display:none}
+    #toasts{right:8px;left:8px;bottom:10px;max-width:none}
+  }
+  @media print{
+    #side,.topbar,#toasts{display:none}
+    #shell{margin:0}
+  }
+</style>
+</head>
+<body>
+
+<aside id="side">
+  <div class="brand">
+    <div class="seal">工</div>
+    <div>
+      <div class="t">阴阳师 · 工作台</div>
+      <div class="s">本地档案 · 御魂 · 养成</div>
+    </div>
+  </div>
+  <nav class="nav-scroll" id="nav">
+    <div class="ng">
+      <div class="ng-t">总览</div>
+      <div class="ng-list">
+        <a href="#ov">概览</a>
+        <a href="#mon">监控</a>
+        <a href="#ui-diag-sec">UI 适配诊断</a>
+      </div>
+    </div>
+    <div class="ng">
+      <div class="ng-t">御魂</div>
+      <div class="ng-list">
+        <a href="#soul-sec">御魂分析</a>
+        <a href="#todo-sec">待办处置</a>
+        <a href="#soul-detail">御魂详情</a>
+      </div>
+    </div>
+    <div class="ng">
+      <div class="ng-t">式神</div>
+      <div class="ng-list">
+        <a href="#roster-sec">式神录</a>
+        <a href="#roster-detail">式神详情</a>
+        <a href="#shard-sec">碎片</a>
+      </div>
+    </div>
+    <div class="ng">
+      <div class="ng-t">养成</div>
+      <div class="ng-list">
+        <a href="#panel-sec">面板计算</a>
+        <a href="#speed-sec">速度模拟</a>
+        <a href="#ht-sec">头 / 尾 / 脚</a>
+      </div>
+    </div>
+    <div class="ng">
+      <div class="ng-t">数据</div>
+      <div class="ng-list">
+        <a href="#asset-sec">资产</a>
+        <a href="#act-sec">活动 / 每周</a>
+        <a href="#guild-sec">寮</a>
+        <a href="#snapshot-sec">快照</a>
+        <a href="#backup-sec">备份</a>
+        <a href="#standards-sec">标准与规则版本</a>
+        <a href="#acq-sec">采集记录</a>
+        <a href="#profiles-sec">档案导入</a>
+        <a href="#tasks-sec">任务记录</a>
+        <a href="#meta-sec">小工具</a>
+      </div>
+    </div>
+  </nav>
+  <div class="side-foot">
+    数据只读平安志库<br>写操作落 OAS 自己的 store
+  </div>
+</aside>
+
+<div id="shell">
+  <div class="topbar">
+    <div class="crumb"><i class="dot"></i><span id="crumb">总览 · 概览</span></div>
+    <div class="stats">
+      <span class="chip" id="chipProfile">档案 <b>加载中</b></span>
+      <span class="chip" id="chipSouls">御魂 <b>—</b></span>
+      <span class="chip" id="chipShiki">式神 <b>—</b></span>
+      <span class="chip" id="chipTodos">待办 <b>—</b></span>
+      <span class="chip gold" id="chipSource">数据源 <b>—</b></span>
+      <span class="muted" id="stamp">尚未刷新</span>
+      <button class="primary" data-act="refresh">刷新全部</button>
+    </div>
+  </div>
+
+  <main>
+    <!-- ================= 总览 ================= -->
+    <section class="sec" id="ov" data-group="总览">
+      <div class="sec-head"><h2>概览</h2><span class="note">一眼看清档案、御魂、式神、任务与监控</span></div>
+      <div id="ovBox" class="card"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div>
+    </section>
+
+    <section class="sec" id="mon" data-group="总览">
+      <div class="sec-head"><h2>监控</h2><span class="note">每天采样一次，观察御魂 / 式神 / 最高分走势</span></div>
+      <div class="card">
+        <div class="row">
+          <button class="primary" data-act="sample">立即采样</button>
+          <span class="muted">采样只读本地档案与平安志库，不动设备</span>
+        </div>
+        <div id="monBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div>
+      </div>
+    </section>
+
+    <!-- ================= 御魂 ================= -->
+    <section class="sec" id="soul-sec" data-group="御魂">
+      <div class="sec-head"><h2>御魂分析</h2><span class="note">按评分标准给每颗御魂定档，可筛选、排序、翻页</span></div>
+      <div class="card">
+        <div class="row">
+          <label>评分标准 <select id="standard"></select></label>
+          <button data-act="souls-reload">按此标准重算</button>
+          <span class="muted">切换标准后可重新打分；点表头排序，点行看详情</span>
+        </div>
+        <div id="soulsBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div>
+      </div>
+    </section>
+
+    <section class="sec" id="todo-sec" data-group="御魂">
+      <div class="sec-head"><h2>待办处置</h2><span class="note">该强化 / 该忽略的候选，处置结果写入 OAS 自己的 store</span></div>
+      <div class="card">
+        <div class="row" id="todoTabs"></div>
+        <div class="row">
+          <label>处置备注（可选） <input id="todoNote" placeholder="例如：已强化到 15 级" style="width:230px" maxlength="80"></label>
+          <button data-act="todos-reload">刷新待办</button>
+        </div>
+        <div id="todoBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div>
+      </div>
+      <div class="card">
+        <div class="row tight"><h3>处置历史</h3><span class="muted">来自 decisions.log 的写操作记录</span></div>
+        <div id="todoHistoryBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div>
+      </div>
+    </section>
+
+    <section class="sec" id="soul-detail" data-group="御魂">
+      <div class="sec-head"><h2>单颗御魂详情</h2><span class="note">看主副属性、评分构成与固定属性</span></div>
+      <div class="card">
+        <div class="row">
+          <label>御魂编号 / 内部 ID <input id="soulDetailId" placeholder="internal_id 或 soul_key" style="width:300px"></label>
+          <button class="primary" data-act="soul-load">查看详情</button>
+          <span class="muted">也可以从待办清单点「御魂」直接打开</span>
+        </div>
+        <div id="soulDetailBox">
+          <div class="state empty"><span class="ico">空</span><div class="body">还没有选择御魂。先在上方填编号，或在御魂分析里点一行。</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 式神 ================= -->
+    <section class="sec" id="roster-sec" data-group="式神">
+      <div class="sec-head"><h2>式神录</h2><span class="note">当前档案拥有的式神，点行看详情</span></div>
+      <div class="card">
+        <div class="row">
+          <label>搜索 <input id="rosterQ" placeholder="式神名 / 编号" data-enter="roster-search"></label>
+          <button data-act="roster-search">筛选</button>
+          <span class="muted" id="rosterHint"></span>
+        </div>
+        <div id="rosterBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div>
+      </div>
+    </section>
+
+    <section class="sec" id="roster-detail" data-group="式神">
+      <div class="sec-head"><h2>式神详情</h2><span class="note">基础面板、技能与当前御魂</span></div>
+      <div class="card">
+        <div class="row">
+          <label>式神名 / 编号 <input id="rosterDetailName" placeholder="例如 茨木童子" style="width:220px" data-enter="roster-load"></label>
+          <button class="primary" data-act="roster-load">查看详情</button>
+          <span class="muted">也可以从式神录点一行</span>
+        </div>
+        <div id="rosterDetailBox">
+          <div class="state empty"><span class="ico">空</span><div class="body">还没有选择式神。先在上方填名字，或在式神录点一行。</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="shard-sec" data-group="式神">
+      <div class="sec-head"><h2>碎片</h2><span class="note">查图鉴缺口与跨角色碎片矩阵</span></div>
+      <div class="card">
+        <div class="row">
+          <label>搜索 <input id="shardQ" placeholder="式神名 / 碎片名" style="width:200px" data-enter="shard-query"></label>
+          <button class="primary" data-act="shard-query">查询碎片</button>
+          <span class="muted" id="shardMsg">输入名字查询，留空列出前 50 位</span>
+        </div>
+        <div id="shardList"></div>
+        <div id="shardMatrix" style="margin-top:10px"></div>
+      </div>
+    </section>
+
+    <!-- ================= 养成 ================= -->
+    <section class="sec" id="panel-sec" data-group="养成">
+      <div class="sec-head"><h2>面板计算 / 提升</h2><span class="note">按当前档案为式神配装，给出指标与提升方向</span></div>
+      <div class="card">
+        <div class="row">
+          <label>式神名或编号 <input id="panelName" placeholder="例如 茨木童子" style="width:180px"></label>
+          <label>目标指标 <input id="metric" value="攻击 × 暴伤" style="width:170px"></label>
+          <label>最低速度 <input id="minSpeed" type="number" min="0" placeholder="不限"></label>
+          <button class="primary" data-act="panel-run">计算配装</button>
+        </div>
+        <div class="row"><span class="muted" id="panelMsg"></span></div>
+        <div id="panelOut"></div>
+      </div>
+      <div class="card">
+        <div class="row tight"><h3>最近的计算记录</h3><span class="muted" id="panelHistoryNote"></span></div>
+        <div id="panelHistoryBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div>
+      </div>
+    </section>
+
+    <section class="sec" id="speed-sec" data-group="养成">
+      <div class="sec-head"><h2>速度模拟</h2><span class="note">输入本卡与队友速度，预览出手顺序</span></div>
+      <div class="card">
+        <div class="row">
+          <label>本卡速度 <input id="selfSpeed" type="number" min="0" placeholder="留空用式神基础速度"></label>
+          <label>队友速度 <input id="teamSpeed" placeholder="例如 180, 160, 125" style="width:200px"></label>
+          <button class="primary" data-act="speed-run">预览出手顺序</button>
+        </div>
+        <ol id="speedRows" class="speed-list"></ol>
+      </div>
+      <div class="card">
+        <div class="row tight"><h3>最近的速度记录</h3><span class="muted" id="speedHistoryNote"></span></div>
+        <div id="speedHistoryBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div>
+      </div>
+    </section>
+
+    <section class="sec" id="ht-sec" data-group="养成">
+      <div class="sec-head"><h2>头 / 尾 / 脚</h2><span class="note">按号位挑候选，用评分引擎排序</span></div>
+      <div class="card">
+        <div id="htBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div>
+      </div>
+    </section>
+
+    <!-- ================= 数据 ================= -->
+    <section class="sec" id="asset-sec" data-group="数据">
+      <div class="sec-head"><h2>资产</h2><span class="note">御魂按号位 / 套装 / 星级分布，以及货币余额</span></div>
+      <div class="card"><div id="assetBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div></div>
+    </section>
+
+    <section class="sec" id="act-sec" data-group="数据">
+      <div class="sec-head"><h2>活动 / 每周任务</h2><span class="note">本地活动包与公告的剩余时间</span></div>
+      <div class="card"><div id="actBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div></div>
+    </section>
+
+    <section class="sec" id="guild-sec" data-group="数据">
+      <div class="sec-head"><h2>寮</h2><span class="note">寮资料快照、成员与活动记录</span></div>
+      <div class="card"><div id="guildBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div></div>
+      <div class="card"><div id="domainsBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div></div>
+    </section>
+
+    <section class="sec" id="snapshot-sec" data-group="数据">
+      <div class="sec-head"><h2>快照</h2><span class="note">平安志采集到的角色快照，含完整性标记</span></div>
+      <div class="card">
+        <div class="row">
+          <button data-act="snapshots-reload">刷新快照</button>
+          <span class="muted">快照只读，不会改动平安志数据库</span>
+        </div>
+        <div id="snapshotBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div>
+      </div>
+    </section>
+
+    <section class="sec" id="backup-sec" data-group="数据">
+      <div class="sec-head"><h2>备份</h2><span class="note">备份 OAS 工作台自己的 store（档案 / 御魂 / 决策）</span></div>
+      <div class="card">
+        <div class="row">
+          <label>备注 <input id="backupNote" placeholder="可选，例如：改标准前" style="width:220px" maxlength="60"></label>
+          <button class="primary" data-act="backup-create">立即备份</button>
+          <button data-act="backups-reload">刷新列表</button>
+        </div>
+        <div id="backupBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div>
+      </div>
+    </section>
+
+    <section class="sec" id="standards-sec" data-group="数据">
+      <div class="sec-head"><h2>标准与规则版本</h2><span class="note">启用某个评分标准版本，御魂分析与待办会按它计分</span></div>
+      <div class="card">
+        <div class="row"><span class="muted" id="stdVersionHint"></span><button class="sm" data-act="versions-reload">刷新版本</button></div>
+        <div id="standardsVerBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div>
+      </div>
+    </section>
+
+    <section class="sec" id="acq-sec" data-group="数据">
+      <div class="sec-head"><h2>采集记录</h2><span class="note">每次从平安志 / 快照 / 导入采集到的条数</span></div>
+      <div class="card">
+        <div class="row">
+          <label>显示条数 <select id="acqLimit"><option value="20">20</option><option value="50">50</option><option value="100">100</option></select></label>
+          <button data-act="acq-reload">刷新记录</button>
+        </div>
+        <div id="acqBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div>
+      </div>
+    </section>
+
+    <section class="sec" id="profiles-sec" data-group="数据">
+      <div class="sec-head"><h2>档案导入</h2><span class="note">切换档案、同步平安志快照、导入 / 导出 JSON</span></div>
+      <div class="card">
+        <div class="row">
+          <label>当前档案 <select id="profiles" data-write></select></label>
+          <label>平安志 <select id="pazProfiles" data-write></select></label>
+          <button class="primary" data-act="archive-sync">同步快照</button>
+          <span class="sep"></span>
+          <label class="file">导入 JSON <input id="archiveFile" type="file" accept=".json,application/json"></label>
+          <button data-act="archive-import">导入</button>
+          <a class="btn-link" href="/workbench/profiles/export" download>导出当前档案</a>
+        </div>
+        <div class="muted" id="archiveSource">尚未读取档案来源</div>
+      </div>
+    </section>
+
+    <section class="sec" id="tasks-sec" data-group="数据">
+      <div class="sec-head"><h2>任务记录</h2><span class="note">生成强化 / 清理草稿，供脚本任务使用</span></div>
+      <div class="card">
+        <div class="row">
+          <button class="primary" data-act="task-draft" data-kind="strengthen">保存强化草稿</button>
+          <button data-act="task-draft" data-kind="cleanup">保存清理草稿</button>
+          <span class="muted" id="taskTotal"></span>
+        </div>
+        <div id="tasksBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div>
+      </div>
+    </section>
+
+    <section class="sec" id="meta-sec" data-group="数据">
+      <div class="sec-head"><h2>小工具</h2><span class="note">数据源状态与常用动作</span></div>
+      <div class="card"><div id="metaBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div></div>
+    </section>
+
+    <section class="sec" id="ui-diag-sec" data-group="总览">
+      <div class="sec-head"><h2>OAS 报错 · UI 适配诊断</h2><span class="note">自动检测近期 OAS 报错是否由游戏图标阈值、按钮位移、新弹窗或 OCR 失配导致</span></div>
+      <div class="card">
+        <div class="row">
+          <label>账号筛选 <input id="uiDiagCfg" placeholder="全部（如 oas3 / oas1）" style="width:160px" data-enter="ui-diag-reload"></label>
+          <label><input id="uiDiagOnly" type="checkbox" checked> 仅看 UI 适配问题</label>
+          <button class="primary" data-act="ui-diag-reload">重新扫描报错</button>
+          <span class="muted right" id="uiDiagStamp"></span>
+        </div>
+        <div id="uiDiagKpi" class="kpi-grid" style="margin-bottom:12px"></div>
+        <div id="uiDiagBox"><div class="state loading"><span class="ico"></span><div class="body">加载中…</div></div></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toasts" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ---------------------------------------------------------------- 基础 */
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v === null || v === undefined ? '' : v)
+    .replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const isObj = (v) => v && typeof v === 'object';
+  const oneLine = (v) => {
+    if (v === null || v === undefined) return '—';
+    if (typeof v === 'object') { try { return JSON.stringify(v); } catch (e) { return String(v); } }
+    return String(v);
+  };
+  const fmtNum = (v) => {
+    if (v === null || v === undefined || v === '') return '—';
+    const n = Number(v);
+    if (!isFinite(n)) return String(v);
+    if (Math.abs(n) >= 10000) return n.toLocaleString('zh-CN', {maximumFractionDigits: 0});
+    return String(Math.round(n * 100) / 100);
+  };
+  const fmtBytes = (n) => {
+    n = Number(n);
+    if (!isFinite(n) || n <= 0) return '—';
+    const units = ['B', 'KB', 'MB', 'GB'];
+    let i = 0;
+    while (n >= 1024 && i < units.length - 1) { n /= 1024; i += 1; }
+    return (i === 0 ? n.toFixed(0) : n.toFixed(n >= 10 ? 0 : 1)) + ' ' + units[i];
+  };
+  const fmtTime = (v) => {
+    if (v === null || v === undefined || v === '') return '—';
+    const s = String(v);
+    return s.length > 19 ? s.slice(0, 19).replace('T', ' ') : s;
+  };
+  const ellHTML = (v, max) => {
+    const text = oneLine(v);
+    return '<span class="ell" style="max-width:' + (max || 300) + 'px" title="' + esc(text) + '">' + esc(text) + '</span>';
+  };
+
+  const CN = {
+    keep: '保留', observe: '观察', discard: '丢弃',
+    plan_strengthen: '计划强化', plan_recycle: '计划回收',
+    ignore: '忽略', open: '待办', pending: '待办', done: '已完成', ignored: '已忽略',
+    restore: '恢复', close: '关闭', ok: '正常', warn: '注意', bad: '异常',
+    new_snapshot: '新快照', updated: '已更新', skipped: '跳过', error: '失败',
+    recycle: '建议回收', strengthen: '建议强化',
+    draft: '草稿', published: '已发布',
+  };
+  const cn = (v) => CN[v] || v || '—';
+  const PANEL_KEYS = [
+    ['attack', '攻击'], ['hp', '生命'], ['defense', '防御'], ['speed', '速度'],
+    ['critRate', '暴击'], ['critDamage', '暴伤'], ['effectHit', '效果命中'], ['effectResist', '效果抵抗'],
+  ];
+  // 属性键统一去掉下划线再查表（蛇形与驼峰两种写法都兼容）。
+  const attrKey = (v) => String(v === undefined || v === null ? '' : v).replace(/_/g, '').replace(/\s+/g, '').toLowerCase();
+  const ATTR_CN = {
+    attack: '攻击', attackflat: '攻击', attackrate: '攻击加成',
+    hp: '生命', hpflat: '生命', hprate: '生命加成',
+    defense: '防御', defenseflat: '防御', defenserate: '防御加成',
+    speed: '速度', critrate: '暴击', critdamage: '暴击伤害',
+    effecthit: '效果命中', effectresist: '效果抵抗', rarity: '稀有度',
+  };
+  const LABEL_CN = {
+    uncertain: '不确定', recycle: '可回收', draft: '草稿', new: '新增', 新增: '新增',
+    keep: '保留', observe: '观察', discard: '丢弃', strengthen: '强化', cleanup: '清理',
+    plan_strengthen: '计划强化', plan_recycle: '计划回收', ignore: '忽略',
+  };
+  const STATUS_CN = {active: '进行中', expired: '已结束', upcoming: '未开始', unknown: '未知'};
+  const STATUS_CLASS = {active: 'keep', expired: 'ignored', upcoming: 'observe', unknown: 'observe'};
+  const COMPLETE_CN = {complete: '完整', partial: '部分', unknown: '未知', incomplete: '不完整'};
+  const attrName = (v) => ATTR_CN[attrKey(v)] || v || '—';
+  const cnLabel = (v) => {
+    const s = String(v === undefined || v === null ? '' : v).trim();
+    if (!s) return '—';
+    if (LABEL_CN[s]) return LABEL_CN[s];
+    if (/[\u4e00-\u9fa5]/.test(s)) return s;
+    return '未知:' + s;
+  };
+  const posName = (v) => ({head: '头（2 号位）', tail: '尾（4 号位）', foot: '脚（6 号位）'})[v] || v;
+  function panelRows(panel) {
+    if (!isObj(panel)) return '';
+    return PANEL_KEYS.filter(([k]) => panel[k] !== undefined && panel[k] !== null).map(([k, label]) => {
+      const v = Number(panel[k]) || 0;
+      const isRate = ['critRate', 'critDamage', 'effectHit', 'effectResist'].indexOf(k) >= 0;
+      return '<dt>' + label + '</dt><dd class="panel-v">' + (isRate ? fmtNum(v * 100) + '%' : fmtNum(v)) + '</dd>';
+    }).join('');
+  }
+  const tag = (v, label, extra) =>
+    '<span class="tag ' + esc(v || '') + (extra ? ' ' + esc(extra) : '') + '">' + esc(label || cn(v)) + '</span>';
+  function integrityTag(v) {
+    if (v === undefined || v === null || v === '') return '<span class="muted">—</span>';
+    if (v === true || v === 'ok' || v === 'complete' || v === 1) return tag('ok', '完整');
+    if (v === 'unknown' || v === 'unchecked') return tag('idle', '未校验');
+    if (v === false || v === 'bad' || v === 'broken') return tag('bad', '异常');
+    return ellHTML(v, 160);
+  }
+
+  function toast(message, kind) {
+    const host = $('toasts');
+    if (!host) return;
+    const el = document.createElement('div');
+    el.className = 'toast ' + (kind === 'err' ? 'err' : 'ok');
+    el.textContent = message;
+    host.appendChild(el);
+    setTimeout(() => {
+      el.classList.add('fade');
+      setTimeout(() => el.remove(), 320);
+    }, kind === 'err' ? 5200 : 3000);
+  }
+
+  /* ---------------------------------------------------------------- 接口 */
+  async function api(path, data) {
+    const opts = data === undefined ? undefined : {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(data),
+    };
+    let response;
+    try {
+      response = await fetch(path, opts);
+    } catch (e) {
+      throw new Error('连不上本地服务（' + (e.message || '网络错误') + '）');
+    }
+    let body = null;
+    try {
+      body = await response.json();
+    } catch (e) {
+      throw new Error('接口返回不是 JSON（HTTP ' + response.status + '）');
+    }
+    if (!response.ok) {
+      throw new Error((body && (body.error || body.reason)) || ('HTTP ' + response.status));
+    }
+    return body;
+  }
+
+  /* ---------------------------------------------------------------- 三态 */
+  const panels = {};
+  class Panel {
+    constructor(id) { this.id = id; this.root = $(id); }
+    loading(text) {
+      if (!this.root) return;
+      this.state = 'loading';
+      this.root.dataset.state = 'loading';
+      this.root.innerHTML = '<div class="state loading"><span class="ico"></span><div class="body">'
+        + esc(text || '加载中…') + '</div></div>';
+    }
+    empty(text, hint, loader) {
+      if (!this.root) return;
+      this.state = 'empty';
+      this.root.dataset.state = 'empty';
+      this.root.innerHTML = '<div class="state empty"><span class="ico">空</span><div class="body"><b>'
+        + esc(text || '暂无数据') + '</b>' + (hint ? '<span class="sub">' + esc(hint) + '</span>' : '')
+        + (loader ? '<span class="act"><button class="sm" data-act="retry" data-loader="' + esc(loader) + '">重试</button></span>' : '')
+        + '</div></div>';
+    }
+    error(message, loader) {
+      if (!this.root) return;
+      this.state = 'error';
+      this.root.dataset.state = 'error';
+      this.root.innerHTML = '<div class="state error"><span class="ico">!</span><div class="body"><b>'
+        + esc(message || '加载失败') + '</b>'
+        + (loader ? '<span class="act"><button class="sm" data-act="retry" data-loader="' + esc(loader) + '">重试</button></span>' : '')
+        + '</div></div>';
+    }
+    ready(html) {
+      if (!this.root) return;
+      this.state = 'ready';
+      this.root.dataset.state = 'ready';
+      this.root.innerHTML = html;
+    }
+  }
+  const panel = (id) => panels[id] || (panels[id] = new Panel(id));
+
+  /* ---------------------------------------------------------------- 表格（可排序） */
+  let tableSeq = 0;
+  const TABLES = {};
+  function renderTable(tid) {
+    const t = TABLES[tid];
+    let rows = t.rows.slice();
+    if (t.sortKey) {
+      const col = t.cols.find((c) => c.k === t.sortKey) || {};
+      const get = (r) => (col.sortVal ? col.sortVal(r) : r[t.sortKey]);
+      rows.sort((a, b) => {
+        const x = get(a), y = get(b);
+        const nx = Number(x), ny = Number(y);
+        let cmp;
+        if (x !== '' && y !== '' && x !== null && y !== null && x !== undefined && y !== undefined
+            && isFinite(nx) && isFinite(ny)) {
+          cmp = nx - ny;
+        } else {
+          cmp = String(x === undefined || x === null ? '' : x)
+            .localeCompare(String(y === undefined || y === null ? '' : y), 'zh-CN');
+        }
+        return cmp * (t.dir || 1);
+      });
+    }
+    const head = t.cols.map((c) =>
+      '<th data-tid="' + tid + '" data-k="' + esc(c.k) + '" class="' + (c.cls || '') + '" title="点击排序">'
+      + esc(c.label) + (t.sortKey === c.k ? (t.dir > 0 ? ' ▲' : ' ▼') : '') + '</th>').join('');
+    let body;
+    if (!rows.length) {
+      body = '<tr><td colspan="' + t.cols.length + '"><div class="state empty"><span class="ico">空</span>'
+        + '<div class="body">' + esc(t.empty || '暂无数据') + '</div></div></td></tr>';
+    } else {
+      body = rows.map((r) => {
+        const tds = t.cols.map((c) =>
+          '<td class="' + (c.cls || '') + '" data-label="' + esc(c.label || '') + '">'
+          + (c.render ? c.render(r) : esc(oneLine(r[c.k]))) + '</td>').join('');
+        const attrs = t.rowAttrs ? t.rowAttrs(r) : '';
+        return '<tr ' + attrs + '>' + tds + '</tr>';
+      }).join('');
+    }
+    return '<div class="tbl-wrap"><table class="tbl ' + esc(t.tableClass || '') + '" data-tid="' + tid + '"><thead><tr>' + head
+      + '</tr></thead><tbody>' + body + '</tbody></table></div>';
+  }
+  function makeTable(cols, rows, opts) {
+    opts = opts || {};
+    const tid = 'tb' + (++tableSeq);
+    TABLES[tid] = {
+      cols: cols, rows: rows || [], sortKey: opts.sortKey || null,
+      dir: opts.dir || -1, empty: opts.empty, rowAttrs: opts.rowAttrs,
+      tableClass: opts.tableClass || '',
+    };
+    return renderTable(tid);
+  }
+
+  /* ---------------------------------------------------------------- 公共渲染 */
+  function kpi(label, value, sub, small) {
+    return '<div class="kpi"><div class="k">' + esc(label) + '</div><div class="v'
+      + (small ? ' sm' : '') + '">' + esc(value === undefined || value === null || value === '' ? '—' : value)
+      + '</div>' + (sub ? '<div class="s" title="' + esc(oneLine(sub)) + '">' + esc(oneLine(sub)) + '</div>' + '</div>';
+  }
+  function meters(items, numKey, labelKey) {
+    const rows = (items || []).filter(isObj);
+    if (!rows.length) return '<div class="muted">没有分项数据</div>';
+    const val = (r) => Number(r[numKey || 'value']) || 0;
+    const max = Math.max(1, ...rows.map((r) => Math.abs(val(r))));
+    return '<div class="meters">' + rows.map((r) => {
+      const v = val(r);
+      const w = Math.max(2, Math.round(100 * Math.abs(v) / max));
+      const label = attrName(r[labelKey || 'label'] || r.axis || r.name || '—');
+      return '<div class="meter"><span class="lab" title="' + esc(label) + '">' + esc(label) + '</span>'
+        + '<span class="track"><span class="fill" style="width:' + w + '%"></span></span>'
+        + '<span class="num">' + esc(fmtNum(v)) + '</span></div>';
+    }).join('') + '</div>';
+  }
+  function breakdownText(b) {
+    if (!b) return '—';
+    if (typeof b === 'string') return b;
+    return Object.keys(b).map((k) => attrName(k) + ' ' + fmtNum(b[k])).join(' · ') || '—';
+  }
+  function autoCols(items) {
+    const keys = [];
+    (items || []).slice(0, 60).forEach((it) => {
+      if (!isObj(it)) return;
+      Object.keys(it).forEach((k) => { if (keys.indexOf(k) < 0 && keys.length < 8) keys.push(k); });
+    });
+    return keys.map((k) => ({
+      k: k,
+      label: k,
+      cls: /score|value|count|speed|idx|level|size|items|souls|rule_count|rarity/i.test(k) ? 'num' : '',
+      render: (r) => {
+        if (r[k] === null || r[k] === undefined || r[k] === '') return '—';
+        if (/score|value|count|speed|idx|level|size|items|souls|rule_count/i.test(k) && !isNaN(Number(r[k]))) {
+          return esc(fmtNum(r[k]));
+        }
+        return ellHTML(r[k], 280);
+      },
+    }));
+  }
+  function autoTable(items, empty, sortKey) {
+    const cols = autoCols(items);
+    if (!cols.length) return '';
+    return makeTable(cols, items, {empty: empty, sortKey: sortKey || null});
+  }
+
+  /* ---------------------------------------------------------------- 状态 */
+  const bus = { overview: null, meta: null, todoCounts: {}, standard: '' };
+  const LOADERS = {};
+
+  function todoOpenCount() {
+    if (bus.todoCounts && bus.todoCounts.open !== undefined) return bus.todoCounts.open;
+    if (bus.meta && bus.meta.counts && bus.meta.counts.todos !== undefined) return bus.meta.counts.todos;
+    return undefined;
+  }
+
+  function updateTopbar() {
+    const o = bus.overview || {};
+    const p = o.profile || {};
+    const a = o.assets || {};
+    const r = o.roster || {};
+    $('chipProfile').innerHTML = '档案 <b>' + esc(p.name || '未建立') + '</b>';
+    $('chipSouls').innerHTML = '御魂 <b>' + esc(a.total === undefined ? '—' : a.total) + '</b>';
+    $('chipShiki').innerHTML = '式神 <b>' + esc((r.owned_types === undefined ? '—' : r.owned_types)
+      + ' / ' + (r.catalog_total === undefined ? '—' : r.catalog_total)) + '</b>';
+    const open = todoOpenCount();
+    $('chipTodos').innerHTML = '待办 <b>' + esc(open === undefined ? '—' : open) + '</b>';
+    const src = (bus.meta && bus.meta.data_source) || o.inventory_source || '—';
+    $('chipSource').innerHTML = '数据源 <b>' + esc(src) + '</b>';
+  }
+
+  function setActiveNav(id) {
+    const sec = document.getElementById(id);
+    if (!sec) return;
+    const group = sec.dataset.group || '';
+    const title = (sec.querySelector('h2') || {}).textContent || '';
+    $('crumb').textContent = (group ? group + ' · ' : '') + title;
+    Array.prototype.forEach.call(document.querySelectorAll('.nav-scroll a'), (a) => {
+      a.classList.toggle('active', a.getAttribute('href') === '#' + id);
+    });
+  }
+  function initNavObserver() {
+    const sections = Array.prototype.slice.call(document.querySelectorAll('section.sec[id]'));
+    if ('IntersectionObserver' in window) {
+      const obs = new IntersectionObserver((entries) => {
+        entries.forEach((en) => { if (en.isIntersecting) setActiveNav(en.target.id); });
+      }, {rootMargin: '-42% 0px -52% 0px', threshold: 0.01});
+      sections.forEach((s) => obs.observe(s));
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('.nav-scroll a'), (a) => {
+      a.addEventListener('click', () => {
+        const id = a.getAttribute('href').slice(1);
+        setActiveNav(id);
+      });
+    });
+    setActiveNav('ov');
+  }
+
+  /* ---------------------------------------------------------------- 动作封装 */
+  async function act(el, fn, okMessage, busyText) {
+    if (el && el.disabled) return undefined;
+    const original = el ? el.textContent : '';
+    if (el) {
+      el.disabled = true;
+      el.textContent = busyText || '处理中…';
+    }
+    try {
+      const result = await fn();
+      if (okMessage) toast(typeof okMessage === 'function' ? okMessage(result) : okMessage, 'ok');
+      return result;
+    } catch (e) {
+      toast('操作失败 · ' + (e.message || e), 'err');
+      return undefined;
+    } finally {
+      if (el) {
+        el.disabled = false;
+        el.textContent = original;
+      }
+    }
+  }
+
+  /* ---------------------------------------------------------------- 总览 */
+  async function loadOverview() {
+    const p = panel('ovBox');
+    p.loading('正在读取档案概览…');
+    try {
+      const d = await api('/workbench/overview');
+      if (d.ok === false) {
+        p.empty('还没有可用的档案数据', d.reason || '到「档案导入」同步平安志快照，或导入一份 JSON 档案', 'overview');
+        return;
+      }
+      bus.overview = d;
+      const a = d.assets || {}, r = d.roster || {}, t = d.recent_tasks || {}, m = d.monitor || {};
+      const src = [d.inventory_source, d.captured_at].filter(Boolean).map(oneLine).join(' · ');
+      p.ready(
+        '<div class="kpi-grid">'
+        + kpi('当前档案', (d.profile && d.profile.name) || '未建立', (d.profile && d.profile.server) || '未填写服务器', true)
+        + kpi('御魂总数', a.total === undefined ? '—' : a.total, '练度档 ' + (a.maturity || '—'))
+        + kpi('式神图鉴', (r.owned_types || 0) + ' / ' + (r.catalog_total || 0), '已拥有实例 ' + (r.owned || 0))
+        + kpi('任务记录', t.total === undefined ? '—' : t.total, '草稿会写进任务列表')
+        + kpi('监控点', m.points === undefined ? '—' : m.points, '每天采样一次')
+        + kpi('待办', todoOpenCount() === undefined ? '—' : todoOpenCount(), '待处置的御魂候选')
+        + '</div>'
+        + '<div class="muted" style="margin-top:10px">数据来源：' + esc(src || '未标注')
+        + ' · 页面只读平安志库，写操作落 OAS 自己的 store</div>'
+      );
+      const sourceLine = [d.inventory_source, d.captured_at].filter(Boolean).map(oneLine).join(' · ');
+      if (sourceLine) $('archiveSource').textContent = '当前档案来源：' + sourceLine;
+      loadAssets(d);
+      updateTopbar();
+    } catch (e) {
+      p.error('概览加载失败：' + e.message, 'overview');
+    }
+  }
+
+  /* ---------------------------------------------------------------- 监控 */
+  async function loadMonitor() {
+    const p = panel('monBox');
+    p.loading('正在读取监控趋势…');
+    try {
+      const d = await api('/workbench/monitor/trend?days=14');
+      if (d.ok === false) { p.empty('监控趋势暂不可用', d.reason || ''); return; }
+      if (!d.days) {
+        p.empty('还没有监控数据', '点上方「立即采样」，跑一次就会产生监控点', 'monitor');
+        return;
+      }
+      const latest = d.latest || {};
+      const delta = (d.soul_delta === null || d.soul_delta === undefined) ? '—' : d.soul_delta;
+      const counts = d.soul_count || [];
+      const dates = d.dates || [];
+      const max = Math.max(1, ...counts.map((v) => Number(v) || 0));
+      const bars = counts.length >= 2
+        ? '<div class="bars">' + counts.map((v, i) =>
+          '<div class="bar" style="height:' + Math.max(4, Math.round(64 * (Number(v) || 0) / max)) + 'px" title="'
+          + esc((dates[i] || '') + ' · ' + fmtNum(v)) + '"><span>' + esc((dates[i] || '').slice(5)) + '</span></div>').join('') + '</div>'
+        : '';
+      const trendHint = counts.length < 2
+        ? '<div class="state empty"><span class="ico">空</span><div class="body"><b>还差 '
+          + (2 - counts.length) + ' 次采样才出走势</b><span class="sub">当前只有 ' + counts.length + ' 次采样'
+          + (dates.length ? '（' + esc(dates[0]) + '）' : '')
+          + '，每天采样一次，再采样 ' + (2 - counts.length) + ' 次就能看到走势。</span></div></div>'
+        : '';
+      p.ready(
+        '<div class="kpi-grid">'
+        + kpi('采样天数', d.days, '最多 14 天')
+        + kpi('最近御魂', latest.soul_count === undefined ? '—' : latest.soul_count, '上一次采样')
+        + kpi('最近式神', latest.owned_count === undefined ? '—' : latest.owned_count, '上一次采样')
+        + kpi('最高分', latest.high_score === undefined ? '—' : latest.high_score, '当前标准')
+        + kpi('御魂增量', delta, '相对上一次采样')
+        + '</div>' + trendHint + bars
+        + (dates.length ? '<div class="muted">趋势：' + esc(counts.map(fmtNum).join(' → '))
+          + '</div><div class="muted">日期：' + esc(dates.join(' · ')) + '</div>' : '')
+      );
+    } catch (e) {
+      p.error('监控加载失败：' + e.message, 'monitor');
+    }
+  }
+
+  /* ---------------------------------------------------------------- 标准与御魂 */
+  async function loadStandards() {
+    const select = $('standard');
+    try {
+      const d = await api('/workbench/standards');
+      if (d.ok === false) throw new Error(d.reason || d.error || '标准列表不可用');
+      const rows = d.standards || [];
+      if (!rows.length) throw new Error('没有可用的评分标准');
+      const current = select.value;
+      select.replaceChildren(...rows.map((row) => new Option(row.title || row.id, row.id)));
+      if (rows.some((row) => row.id === current)) select.value = current;
+      bus.standard = select.value;
+    } catch (e) {
+      select.replaceChildren(new Option('标准加载失败', ''));
+      throw e;
+    }
+  }
+
+  const soulState = {
+    rows: [], page: 1, size: 50, standard: '', q: '', set: '', slot: '', total: 0, counts: {},
+  };
+  function soulQuery() {
+    const params = new URLSearchParams();
+    if ($('standard').value) params.set('standard', $('standard').value);
+    params.set('offset', String((soulState.page - 1) * soulState.size));
+    params.set('limit', String(soulState.size));
+    if (soulState.q.trim()) params.set('q', soulState.q.trim());
+    if (soulState.set.trim()) params.set('set', soulState.set.trim());
+    if (soulState.slot) params.set('slot', soulState.slot);
+    return params.toString();
+  }
+  async function loadSouls(reset) {
+    if (reset) soulState.page = 1;
+    const p = panel('soulsBox');
+    p.loading('正在按标准给御魂打分…');
+    try {
+      const d = await api('/workbench/souls?' + soulQuery());
+      if (d.ok === false) {
+        p.empty('没有拿到御魂清单', d.reason || '当前档案没有御魂数据，可先到「档案导入」同步平安志档案', 'souls');
+        return;
+      }
+      soulState.rows = d.results || [];
+      soulState.total = Number(d.total !== undefined ? d.total : (d.count || soulState.rows.length));
+      soulState.size = Number(d.limit) || soulState.size;
+      soulState.counts = d.by_decision || {};
+      soulState.standard = d.standard || $('standard').value;
+      renderSouls();
+    } catch (e) {
+      p.error('御魂分析加载失败：' + e.message, 'souls');
+    }
+  }
+  function standardLabel(id) {
+    const select = $('standard');
+    if (!select) return id || '默认';
+    const opt = Array.prototype.find.call(select.options, (o) => o.value === id || o.textContent === id);
+    return opt ? opt.textContent : (id || '默认');
+  }
+  function renderSouls() {
+    const p = panel('soulsBox');
+    const by = soulState.counts || {};
+    const filtered = !!(soulState.q.trim() || soulState.set.trim() || soulState.slot);
+    if (!soulState.rows.length && !soulState.total) {
+      p.empty(filtered ? '没有符合条件的御魂' : '当前档案没有御魂数据',
+        filtered ? '换个关键词 / 套装 / 号位再试，或点「重置」' : '先到「档案导入」同步平安志快照，或导入 JSON 档案',
+        'souls');
+      return;
+    }
+    if (!soulState.rows.length) {
+      soulState.page = 1;
+      loadSouls();
+      return;
+    }
+    const pages = Math.max(1, Math.ceil(soulState.total / soulState.size));
+    soulState.page = Math.min(Math.max(1, soulState.page), pages);
+    const chips = ['keep', 'observe', 'discard', 'plan_strengthen', 'plan_recycle']
+      .filter((k) => by[k])
+      .map((k) => '<span class="tag ' + k + '">' + cn(k) + ' ' + by[k] + '</span>').join(' ');
+    const cols = [
+      {k: 'idx', label: '#', cls: 'num'},
+      {k: 'set_name', label: '套装', render: (r) => ellHTML(r.set_name || r.set || '—', 130)},
+      {k: 'slot', label: '号位', cls: 'num', render: (r) => esc(r.slot === undefined ? '—' : r.slot)},
+      {k: 'quality', label: '品质', cls: 'num', render: (r) => (r.quality ? esc(r.quality) + ' 星' : '—')},
+      {k: 'level', label: '等级', cls: 'num', render: (r) => esc(r.level === undefined || r.level === null ? '—' : r.level)},
+      {k: 'score', label: '分数', cls: 'num'},
+      {k: 'decision', label: '决策', render: (r) => tag(r.decision)},
+      {k: 'rule_name', label: '命中规则', render: (r) => ellHTML(r.rule_name || '未命中', 200)},
+      {k: 'breakdown', label: '属性明细', cls: 'hide-m', render: (r) => ellHTML(breakdownText(r.breakdown), 300)},
+      {k: 'ops', label: '操作', render: (r) => (r.soul_id
+        ? '<button class="sm" data-act="soul" data-id="' + esc(r.soul_id) + '">详情</button>' : '')},
+    ];
+    const rowAttrs = (r) => (r.soul_id || r.internal_id)
+      ? 'class="clickable" data-act="soul" data-id="' + esc(r.soul_id || r.internal_id) + '"'
+      : '';
+    const pager = '<div class="row" style="justify-content:flex-end;margin:8px 0 0">'
+      + '<button class="sm" data-act="souls-page" data-page="1"' + (soulState.page <= 1 ? ' disabled' : '') + '>首页</button>'
+      + '<button class="sm" data-act="souls-page" data-page="' + (soulState.page - 1) + '"'
+      + (soulState.page <= 1 ? ' disabled' : '') + '>上一页</button>'
+      + '<span class="muted">第 ' + soulState.page + ' / ' + pages + ' 页 · 本页 ' + soulState.rows.length + ' 颗</span>'
+      + '<button class="sm" data-act="souls-page" data-page="' + (soulState.page + 1) + '"'
+      + (soulState.page >= pages ? ' disabled' : '') + '>下一页</button>'
+      + '<button class="sm" data-act="souls-page" data-page="' + pages + '"'
+      + (soulState.page >= pages ? ' disabled' : '') + '>末页</button></div>';
+
+    p.ready(
+      '<div class="row" style="justify-content:space-between;margin-bottom:7px">'
+      + '<div class="row" style="margin:0;gap:6px">' + (chips || '<span class="muted">本页没有决策分布</span>') + '</div>'
+      + '<span class="muted">共 ' + soulState.total + ' 颗 · 标准 ' + esc(standardLabel(soulState.standard)) + '</span></div>'
+      + '<div class="row">'
+      + '<label>搜索 <input id="soulQ" value="' + esc(soulState.q) + '" placeholder="编号前缀 / 套装名" data-enter="souls-search" style="width:160px"></label>'
+      + '<label>套装 <input id="soulSet" value="' + esc(soulState.set) + '" placeholder="例如 破势" data-enter="souls-search" style="width:110px"></label>'
+      + '<label>号位 <select id="soulSlot">' + ['', '1', '2', '3', '4', '5', '6']
+        .map((v) => '<option value="' + v + '"' + (soulState.slot === v ? ' selected' : '') + '>'
+          + (v || '全部') + '</option>').join('') + '</select></label>'
+      + '<label>每页 <select id="soulSize">' + [50, 100, 200]
+        .map((v) => '<option value="' + v + '"' + (soulState.size === v ? ' selected' : '') + '>'
+          + v + '</option>').join('') + '</select></label>'
+      + '<button class="sm" data-act="souls-search">筛选</button>'
+      + '<button class="sm" data-act="souls-reset">重置</button>'
+      + '<span class="muted">搜索 / 套装 / 号位由后端过滤；点表头只排序本页</span>'
+      + '</div>'
+      + makeTable(cols, soulState.rows, {sortKey: 'score', rowAttrs: rowAttrs, empty: '本页没有御魂'})
+      + pager
+    );
+  }
+
+  /* ---------------------------------------------------------------- 待办 */
+  const todoState = {status: 'open', counts: {}};
+  function renderTodoTabs() {
+    const host = $('todoTabs');
+    if (!host) return;
+    const defs = [['open', '待办'], ['done', '已完成'], ['ignored', '已忽略']];
+    const c = bus.todoCounts || {};
+    host.innerHTML = defs.map(([v, label]) => {
+      const n = c[v];
+      return '<button class="' + (todoState.status === v ? 'primary ' : '') + 'sm" data-act="todo-status" data-status="'
+        + v + '">' + label + (n === undefined ? '' : ' ' + n) + '</button>';
+    }).join('') + '<span class="muted">处置会写一条记录到 OAS store</span>';
+  }
+  async function loadTodos(status) {
+    if (status) todoState.status = status;
+    renderTodoTabs();
+    const p = panel('todoBox');
+    p.loading('正在读取待办清单…');
+    try {
+      const d = await api('/workbench/todos?status=' + encodeURIComponent(todoState.status) + '&limit=200');
+      if (d.counts) bus.todoCounts = d.counts;
+      renderTodoTabs();
+      updateTopbar();
+      if (d.ok === false) {
+        p.empty('待办数据暂不可用', d.reason || '平安志库或待办表读不到', 'todos');
+        return;
+      }
+      const items = d.items || [];
+      if (!items.length) {
+        p.empty('当前没有「' + cn(todoState.status) + '」的待办',
+          d.reason || (todoState.status === 'open' ? '去「御魂分析」看候选，或在平安志里生成待办' : '处置过的待办会出现在这里'),
+          'todos');
+        return;
+      }
+      const cols = [
+        {k: 'set_name', label: '套装', render: (r) => ellHTML(r.set_name || '—', 130)},
+        {k: 'score', label: '分数', cls: 'num'},
+        {k: 'rule', label: '规则', render: (r) => ellHTML(r.rule || '—', 220)},
+        {k: 'status', label: '状态', render: (r) => tag(r.status)},
+        {k: 'labels', label: '标签', cls: 'hide-m', render: (r) => ((r.labels || []).length
+          ? r.labels.map((l) => '<span class="tag mini" title="' + esc(l) + '">' + esc(cnLabel(l)) + '</span>').join(' ')
+          : '—')},
+        {k: 'note', label: '备注', cls: 'hide-m', render: (r) => ellHTML(r.note || '—', 200)},
+        {k: 'ops', label: '操作', cls: 'todo-ops', render: (r) => {
+          const id = esc(r.todo_id);
+          const view = r.soul_id
+            ? '<button class="sm" data-act="todo-view" data-soul="' + esc(r.soul_id) + '">御魂</button>'
+            : '';
+          if (r.status === 'open' || r.status === 'pending') {
+            return '<button class="sm" data-act="todo" data-id="' + id + '" data-action="done">完成</button> '
+              + '<button class="sm" data-act="todo" data-id="' + id + '" data-action="ignore">忽略</button> ' + view;
+          }
+          return '<button class="sm" data-act="todo" data-id="' + id + '" data-action="restore">恢复</button> ' + view;
+        }},
+      ];
+      p.ready(makeTable(cols, items, {sortKey: 'score', empty: '没有待办', tableClass: 'todo-tbl'}));
+    } catch (e) {
+      p.error('待办加载失败：' + e.message, 'todos');
+    }
+  }
+  async function decideTodo(id, action) {
+    const note = ($('todoNote').value || '').trim();
+    const label = {done: '已标记完成', ignore: '已忽略这条待办', restore: '已恢复为待办'}[action] || '已处置';
+    return act(null, async () => {
+      await api('/workbench/todos/decision', {todo_id: id, action: action, note: note});
+      await Promise.all([loadTodos(), loadTodoHistory(), loadOverview()]);
+      return label;
+    }, label);
+  }
+  async function loadTodoHistory() {
+    const p = panel('todoHistoryBox');
+    p.loading('正在读取处置历史…');
+    try {
+      const d = await api('/workbench/todos/history?limit=100');
+      if (d.ok === false) { p.empty('处置历史暂不可用', d.reason || ''); return; }
+      const items = d.items || [];
+      if (!items.length) { p.empty('还没有处置记录', '点上方「完成 / 忽略」后会写一条记录', 'todoHistory'); return; }
+      const cols = [
+        {k: 'at', label: '时间', render: (r) => esc(fmtTime(r.at))},
+        {k: 'todo_id', label: '待办', render: (r) => ellHTML(r.todo_id, 160)},
+        {k: 'action', label: '动作', render: (r) => tag(r.action === 'done' ? 'done' : (r.action === 'ignore' ? 'ignored' : 'keep'), cn(r.action))},
+        {k: 'status', label: '结果状态', render: (r) => tag(r.status)},
+        {k: 'note', label: '备注', render: (r) => ellHTML(r.note || '—', 240)},
+      ];
+      p.ready(makeTable(cols, items, {sortKey: 'at', empty: '还没有处置记录'}));
+    } catch (e) {
+      p.error('处置历史加载失败：' + e.message, 'todoHistory');
+    }
+  }
+
+  /* ---------------------------------------------------------------- 御魂详情 */
+  async function loadSoulDetail(id) {
+    const p = panel('soulDetailBox');
+    const soulId = (id !== undefined ? id : ($('soulDetailId').value || '')).trim();
+    if (!soulId) {
+      toast('请先填写御魂编号或内部 ID', 'err');
+      p.empty('还没有选择御魂', '填编号后点「查看详情」，或从待办点「御魂」');
+      return;
+    }
+    $('soulDetailId').value = soulId;
+    p.loading('正在读取御魂详情…');
+    try {
+      const d = await api('/workbench/souls/' + encodeURIComponent(soulId));
+      if (d.ok === false) { p.empty('没有找到这颗御魂', d.reason || '编号不存在，可能已被清理'); return; }
+      const s = d.soul || {};
+      const sc = d.score || {};
+      const attrs = Array.isArray(d.attrs) ? d.attrs
+        : (isObj(d.attrs) ? Object.keys(d.attrs).map((k) => ({name: k, value: d.attrs[k]})) : []);
+      const attrRows = attrs.map((a) =>
+        '<tr><td>' + esc(attrName(a.name)) + '</td><td class="num">' + esc(fmtNum(a.value))
+        + '</td><td>' + (a.kind === 'main' ? tag('active', '主属性') : '<span class="muted">副属性</span>')
+        + '</td><td>' + (a.is_fixed ? tag('observe', '固定') : '<span class="muted">随机</span>')
+        + '</td><td class="num">' + esc(a.rolls === undefined || a.rolls === null ? '—' : a.rolls) + '</td></tr>').join('');
+      const attrBlock = attrs.length
+        ? '<div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>属性</th><th class="num">数值</th>'
+          + '<th>来源</th><th>固定</th><th class="num">强化次数</th></tr></thead><tbody>' + attrRows + '</tbody></table></div>'
+        : '<div class="state empty"><span class="ico">空</span><div class="body">这件御魂没有可显示的属性</div></div>';
+      const contributions = (sc.contributions || []).length ? sc.contributions : [];
+      const radar = Array.isArray(d.radar) ? d.radar : [];
+      p.ready(
+        '<div class="detail-head"><div class="chips">'
+        + '<span class="chip">套装 <b>' + esc(s.set_name || '—') + '</b></span>'
+        + '<span class="chip">号位 <b>' + esc(s.slot === undefined ? '—' : s.slot) + '</b></span>'
+        + '<span class="chip">品质 <b>' + esc(s.quality === undefined ? '—' : s.quality) + ' 星</b></span>'
+        + '<span class="chip">等级 <b>' + esc(s.level === undefined ? '—' : s.level) + '</b></span>'
+        + (s.main_attribute ? '<span class="chip">主属性 <b>' + esc(attrName(s.main_attribute)) + ' '
+          + esc(fmtNum(s.main_value)) + '</b></span>' : '')
+        + (s.recommendation ? '<span class="chip">建议 <b>' + esc(cn(s.recommendation)) + '</b></span>' : '')
+        + '<span class="chip">编号 <b>' + esc(s.soul_key || s.internal_id || soulId) + '</b></span>'
+        + '</div><div class="score-badge">' + esc(fmtNum(sc.value))
+        + '<span>分</span><small>' + esc(sc.rule || '未命中规则') + '</small></div></div>'
+        + '<div class="two-col"><div class="sub-block"><h3>属性</h3>' + attrBlock + '</div>'
+        + '<div class="sub-block"><h3>评分构成</h3>' + meters(contributions, 'value', 'label')
+        + (sc.formula ? '<div class="muted formula" style="margin-top:8px" title="' + esc(oneLine(sc.formula)) + '">'
+          + esc(oneLine(sc.formula)) + '</div>' : '')
+        + (radar.length ? '<h3 style="margin-top:12px">属性雷达（8 轴）</h3>' + meters(radar, 'value', 'axis') : '')
+        + (s.locked ? '<div class="muted" style="margin-top:6px">已锁定，清理时不会选中</div>' : '') + '</div></div>'
+      );
+    } catch (e) {
+      p.error('御魂详情加载失败：' + e.message, null);
+    }
+  }
+  function openSoulDetail(id) {
+    if (!id) { toast('这条记录没有关联御魂编号', 'err'); return; }
+    loadSoulDetail(String(id)).then(() => {
+      const sec = $('soul-detail');
+      if (sec) sec.scrollIntoView({behavior: 'smooth', block: 'start'});
+    });
+  }
+
+  /* ---------------------------------------------------------------- 式神 */
+  const rosterState = {rows: [], q: '', byRarity: {}, owned: 0, total: 0};
+  async function loadRoster() {
+    const p = panel('rosterBox');
+    p.loading('正在读取式神录…');
+    try {
+      const d = await api('/workbench/roster');
+      if (d.ok === false) {
+        p.empty('没有拿到式神数据', d.reason || '当前档案没有式神记录，可先同步平安志档案', 'roster');
+        return;
+      }
+      rosterState.rows = d.rows || [];
+      rosterState.byRarity = d.by_rarity || {};
+      rosterState.owned = d.owned || rosterState.rows.length;
+      rosterState.total = d.catalog_total || 0;
+      $('rosterHint').textContent = '图鉴 ' + (d.owned_types || 0) + ' / ' + rosterState.total + ' · 实例 ' + rosterState.owned;
+      renderRoster();
+    } catch (e) {
+      p.error('式神录加载失败：' + e.message, 'roster');
+    }
+  }
+  function renderRoster() {
+    const p = panel('rosterBox');
+    if (!rosterState.rows.length) {
+      p.empty('当前档案没有式神', '先到「档案导入」同步平安志快照', 'roster');
+      return;
+    }
+    const q = rosterState.q.trim();
+    const rows = rosterState.rows.filter((r) => !q
+      || String(r.name || '').indexOf(q) >= 0 || String(r.id || '').indexOf(q) >= 0);
+    const dist = Object.keys(rosterState.byRarity).map((k) =>
+      '<span class="tag mini">' + esc(k === '?' ? '未知' : k) + ' ' + rosterState.byRarity[k] + '</span>').join(' ');
+    const cols = [
+      {k: 'name', label: '式神', render: (r) => '<button class="sm" data-act="roster-view" data-name="'
+        + esc(r.name || r.id) + '">' + esc(r.name || r.id || '—') + '</button>'},
+      {k: 'id', label: '编号', cls: 'hide-m', render: (r) => esc(r.id === undefined ? '—' : r.id)},
+      {k: 'rarity', label: '稀有度', render: (r) => r.rarity ? '<span class="tag mini">' + esc(r.rarity) + '</span>' : '—'},
+      {k: 'star', label: '星级', cls: 'num', render: (r) => esc(r.star === undefined || r.star === null ? '—' : r.star)},
+      {k: 'level', label: '等级', cls: 'num', render: (r) => esc(r.level === undefined || r.level === null ? '—' : r.level)},
+      {k: 'skill_levels', label: '技能', cls: 'num', render: (r) => {
+        const lvs = Array.isArray(r.skill_levels) && r.skill_levels.length
+          ? r.skill_levels
+          : (Array.isArray(r.skills) ? r.skills.map((s) => s.level) : []);
+        return lvs.length ? esc(lvs.join('/')) : '<span class="muted">—</span>';
+      }},
+      {k: 'awakened', label: '觉醒', render: (r) => r.awakened ? tag('ok', '已觉醒') : '<span class="muted">未觉醒</span>'},
+    ];
+    p.ready('<div class="row" style="justify-content:space-between;margin-bottom:7px"><span class="muted">稀有度分布 '
+      + (dist || '—') + '</span><span class="muted">当前 ' + rows.length + ' / ' + rosterState.rows.length + ' 条</span></div>'
+      + makeTable(cols, rows, {sortKey: 'level', empty: '没有符合条件的式神'}));
+  }
+
+  async function loadRosterDetail(name) {
+    const p = panel('rosterDetailBox');
+    const target = String(name !== undefined ? name : ($('rosterDetailName').value || '')).trim();
+    if (!target) {
+      toast('请先填写式神名或编号', 'err');
+      p.empty('还没有选择式神', '填名字后点「查看详情」，或在式神录点一行');
+      return;
+    }
+    $('rosterDetailName').value = target;
+    p.loading('正在读取式神详情…');
+    try {
+      const d = await api('/workbench/roster/' + encodeURIComponent(target));
+      if (d.ok === false) { p.empty('没有找到这个式神', d.reason || '目录里没有匹配的名字或编号'); return; }
+      const skills = d.skills || [];
+      const souls = d.souls || [];
+      const skillHTML = skills.length
+        ? '<div class="row" style="gap:6px">' + skills.map((s) =>
+          '<span class="chip">' + esc(s.name || ('技能 ' + (s.id === undefined ? '' : s.id)))
+          + (s.type ? ' <span class="muted">' + esc(s.type) + '</span>' : '')
+          + (s.level !== undefined ? ' <b>Lv.' + esc(s.level) + '</b>' : '') + '</span>').join('') + '</div>'
+        : '<div class="muted">接口未返回技能信息</div>';
+      const rows = panelRows(d.panel);
+      const panelHTML = rows
+        ? '<div class="sub-block" style="margin-top:10px"><h3>基础面板</h3>'
+          + '<div class="kv" style="grid-template-columns:88px 1fr 88px 1fr">' + rows + '</div></div>'
+        : '';
+      const soulCols = [
+        {k: 'slot', label: '号位', cls: 'num'},
+        {k: 'set_name', label: '套装', render: (r) => ellHTML(r.set_name || '—', 200)},
+        {k: 'score', label: '分数', cls: 'num'},
+        {k: 'ops', label: '', render: (r) => r.soul_id
+          ? '<button class="sm" data-act="soul" data-id="' + esc(r.soul_id) + '">详情</button>' : ''},
+      ];
+      p.ready(
+        '<div class="detail-head"><div class="chips">'
+        + '<span class="chip">式神 <b>' + esc(d.name || target) + '</b></span>'
+        + '<span class="chip">稀有度 <b>' + esc(d.rarity || '—') + '</b></span>'
+        + '<span class="chip">等级 <b>' + esc(d.level === undefined || d.level === null ? '—' : d.level) + '</b></span>'
+        + '<span class="chip">星级 <b>' + esc(d.star === undefined || d.star === null ? '—' : d.star) + '</b></span>'
+        + '<span class="chip">持有一 <b>' + (d.owned ? '是' : '否') + '</b></span>'
+        + '</div></div>'
+        + '<div class="two-col"><div class="sub-block"><h3>技能</h3>' + skillHTML + '</div>'
+        + '<div class="sub-block"><h3>当前御魂</h3>' + (souls.length
+          ? makeTable(soulCols, souls, {sortKey: 'score', empty: '没有御魂'})
+          : '<div class="muted">这个式神还没有配御魂记录</div>') + '</div></div>'
+        + panelHTML
+      );
+    } catch (e) {
+      p.error('式神详情加载失败：' + e.message, null);
+    }
+  }
+  function openRosterDetail(name) {
+    loadRosterDetail(name).then(() => {
+      const sec = $('roster-detail');
+      if (sec) sec.scrollIntoView({behavior: 'smooth', block: 'start'});
+    });
+  }
+
+  /* ---------------------------------------------------------------- 碎片 */
+  let shardRequest = 0;
+  async function loadShards() {
+    const request = ++shardRequest;
+    const q = ($('shardQ').value || '').trim();
+    $('shardMsg').textContent = '查询中…';
+    panel('shardMatrix').root.innerHTML = '';
+    try {
+      const d = await api('/workbench/shards?q=' + encodeURIComponent(q));
+      if (request !== shardRequest) return;
+      if (d.ok === false) {
+        $('shardMsg').textContent = '碎片数据不可用：' + (d.reason || '');
+        $('shardList').innerHTML = '';
+        return;
+      }
+      const rows = d.rows || [];
+      $('shardMsg').textContent = '命中 ' + (d.hits || 0) + ' 条' + (d.missing ? ' · 缺 ' + d.missing + ' 位' : '');
+      const cols = [
+        {k: 'name', label: '式神', render: (r) => '<button class="sm" data-act="shard-matrix" data-name="'
+          + esc(r.name) + '">' + esc(r.name) + '</button>'},
+        {k: 'rarity', label: '稀有度', render: (r) => r.rarity ? '<span class="tag mini">' + esc(r.rarity) + '</span>' : '—'},
+        {k: 'shards', label: '碎片', cls: 'num', render: (r) => r.shards === null || r.shards === undefined ? '<span class="muted">未采集</span>' : esc(r.shards)},
+        {k: 'owned', label: '拥有', render: (r) => r.owned ? tag('ok', '已拥有') : '<span class="muted">未拥有</span>'},
+      ];
+      $('shardList').innerHTML = rows.length
+        ? makeTable(cols, rows, {sortKey: 'name', dir: 1, empty: '没有命中'})
+        : '<div class="state empty"><span class="ico">空</span><div class="body">没有命中任何式神，换个关键词试试</div></div>';
+      if (q) await loadShardMatrix(q);
+    } catch (e) {
+      if (request === shardRequest) {
+        $('shardMsg').textContent = '碎片查询失败 · ' + e.message;
+        $('shardList').innerHTML = '<div class="state error"><span class="ico">!</span><div class="body"><b>碎片查询失败</b>'
+          + '<span class="sub">' + esc(e.message) + '</span></div></div>';
+        toast('碎片查询失败 · ' + e.message, 'err');
+      }
+    }
+  }
+  let matrixRequest = 0;
+  async function loadShardMatrix(target) {
+    const request = ++matrixRequest;
+    const host = $('shardMatrix');
+    host.innerHTML = '<div class="state loading"><span class="ico"></span><div class="body">正在读取跨角色矩阵…</div></div>';
+    try {
+      const d = await api('/workbench/shards/matrix?name=' + encodeURIComponent(target));
+      if (request !== matrixRequest) return;
+      if (d.ok === false) {
+        host.innerHTML = '<div class="state empty"><span class="ico">空</span><div class="body">'
+          + esc(d.reason || '矩阵不可用') + '</div></div>';
+        return;
+      }
+      const rows = (d.rows || []).map((row) => ({
+        档案: row.profile, 拥有: row.owned ? '已拥有' : '未拥有', 碎片: row.shards === undefined || row.shards === null ? '未采集' : row.shards,
+      }));
+      host.innerHTML = rows.length
+        ? '<h3>跨角色矩阵 · ' + esc(d.target) + '</h3>' + autoTable(rows, '没有其他档案')
+        : '<div class="state empty"><span class="ico">空</span><div class="body">没有其他档案数据</div></div>';
+    } catch (e) {
+      host.innerHTML = '<div class="state error"><span class="ico">!</span><div class="body"><b>矩阵加载失败</b><span class="sub">'
+        + esc(e.message) + '</span></div></div>';
+      toast('跨角色矩阵失败 · ' + e.message, 'err');
+    }
+  }
+
+  /* ---------------------------------------------------------------- 面板计算 */
+  async function runPanel() {
+    const p = panel('panelOut');
+    $('panelMsg').textContent = '';
+    const name = ($('panelName').value || '').trim();
+    if (!name) {
+      toast('请先填写式神名或编号', 'err');
+      $('panelMsg').textContent = '需要式神名或编号才能配装';
+      p.root.innerHTML = '';
+      return;
+    }
+    const msg = $('panelMsg');
+    msg.textContent = '计算中…';
+    p.root.innerHTML = '<div class="state loading"><span class="ico"></span><div class="body">正在按当前档案配装…</div></div>';
+    try {
+      const constraints = $('minSpeed').value === '' ? undefined : {speed: [Number($('minSpeed').value), null]};
+      const r = await api('/workbench/panel/optimize', {
+        metric: $('metric').value, name: name, constraints: constraints,
+      });
+      const picks = (r.picks || []).map((pick) =>
+        '<span class="chip">' + esc(pick.slot) + ' 号位 <b>' + esc(pick.set) + ' / ' + esc(pick.main) + '</b></span>').join(' ');
+      const ups = (r.upgrades || []).map((u) =>
+        '<span class="chip">' + esc(u.slot) + ' 号位换 ' + esc(u.to) + ' <b>+' + esc(fmtNum(u.gain)) + '</b></span>').join(' ');
+      msg.textContent = '指标 ' + (r.metric || '') + ' = ' + fmtNum(r.metric_value);
+      p.ready('<div class="kpi-grid">' + kpi('目标指标', r.metric || '—', '按当前档案最优解', true)
+        + kpi('指标值', fmtNum(r.metric_value), '越高越好') + '</div>'
+        + '<div class="sub-block" style="margin-top:10px"><h3>配装</h3>' + (picks || '<span class="muted">没有可用配装</span>') + '</div>'
+        + '<div class="sub-block" style="margin-top:8px"><h3>提升方向</h3>' + (ups || '<span class="muted">暂时没有可提升的部件</span>') + '</div>');
+      toast('配装计算完成 · ' + (r.metric || '指标') + ' ' + fmtNum(r.metric_value), 'ok');
+      loadPanelHistory();
+    } catch (e) {
+      msg.textContent = '计算失败';
+      p.error('配装计算失败：' + e.message, null);
+      toast('配装计算失败 · ' + e.message, 'err');
+    }
+  }
+  async function loadPanelHistory() {
+    const p = panel('panelHistoryBox');
+    p.loading('正在读取计算记录…');
+    try {
+      const d = await api('/workbench/panel/history');
+      $('panelHistoryNote').textContent = d.note || '';
+      if (d.ok === false) { p.empty('计算记录暂不可用', d.reason || ''); return; }
+      const items = d.items || [];
+      if (!items.length) { p.empty('还没有计算记录', d.note || '做一次配装计算后这里会出现历史', 'panelHistory'); return; }
+      p.ready(autoTable(items, '还没有计算记录'));
+    } catch (e) {
+      p.error('计算记录读取失败：' + e.message, 'panelHistory');
+    }
+  }
+
+  /* ---------------------------------------------------------------- 速度模拟 */
+  async function previewSpeed() {
+    const host = $('speedRows');
+    host.innerHTML = '';
+    try {
+      const speed = $('selfSpeed').value;
+      const team = ($('teamSpeed').value || '').split(/[，,\s]+/).filter(Boolean).map((v) => ({speed: Number(v)}));
+      if (team.some((m) => !isFinite(m.speed))) throw new Error('队友速度里有不是数字的内容');
+      const d = await api('/workbench/speed-preview', {
+        name: ($('panelName').value || '').trim(),
+        speed: speed === '' ? undefined : Number(speed),
+        team: team,
+      });
+      const order = d.order || [];
+      host.innerHTML = order.map((row) => '<li><span class="chip">' + esc(row.name || '—')
+        + ' <b>' + esc(fmtNum(row.speed)) + '</b></span></li>').join('')
+        || '<li class="muted">没有可模拟的对象</li>';
+      toast('出手顺序已生成 · ' + order.length + ' 个对象', 'ok');
+      loadSpeedHistory();
+    } catch (e) {
+      host.innerHTML = '<li><div class="state error"><span class="ico">!</span><div class="body"><b>速度模拟失败</b>'
+        + '<span class="sub">' + esc(e.message) + '</span></div></div></li>';
+      toast('速度模拟失败 · ' + e.message, 'err');
+    }
+  }
+  async function loadSpeedHistory() {
+    const p = panel('speedHistoryBox');
+    p.loading('正在读取速度记录…');
+    try {
+      const d = await api('/workbench/speed/history');
+      $('speedHistoryNote').textContent = d.note || '';
+      if (d.ok === false) { p.empty('速度记录暂不可用', d.reason || ''); return; }
+      const items = d.items || [];
+      if (!items.length) { p.empty('还没有速度记录', d.note || '做一次速度模拟后这里会出现历史', 'speedHistory'); return; }
+      p.ready(autoTable(items, '还没有速度记录'));
+    } catch (e) {
+      p.error('速度记录读取失败：' + e.message, 'speedHistory');
+    }
+  }
+
+  /* ---------------------------------------------------------------- 头尾脚 */
+  async function loadHeadTail() {
+    const p = panel('htBox');
+    p.loading('正在计算头 / 尾 / 脚…');
+    try {
+      const d = await api('/workbench/headtail?top=5');
+      if (d.ok === false) { p.empty('头尾脚暂不可用', d.reason || ''); return; }
+      const keys = Object.keys(d).filter((k) => isObj(d[k]) && d[k].slot !== undefined);
+      if (!keys.length) { p.empty('没有可排名的御魂', '号位数据为空，先同步档案', 'headtail'); return; }
+      const rows = keys.map((k) => {
+        const v = d[k];
+        return {
+          _name: posName(k), 位置: posName(k), 号位: v.slot,
+          主属性: v.main ? attrName(v.main) : '不限', 候选: v.candidates,
+          Top: (v.top || []).map((s) => (s.set_id || '?') + ' #' + s.slot + ' ' + fmtNum(s.score)).join(' / ') || '—',
+        };
+      });
+      const cols = [
+        {k: '位置', label: '位置', render: (r) => '<b>' + esc(r._name) + '</b>'},
+        {k: '号位', label: '号位', cls: 'num'},
+        {k: '主属性', label: '主属性'},
+        {k: '候选', label: '候选', cls: 'num'},
+        {k: 'Top', label: 'Top 5', render: (r) => ellHTML(r.Top, 420)},
+      ];
+      p.ready(makeTable(cols, rows, {empty: '没有可排名的御魂'}));
+    } catch (e) {
+      p.error('头尾脚加载失败：' + e.message, 'headtail');
+    }
+  }
+
+  /* ---------------------------------------------------------------- 资产 */
+  function loadAssets(d) {
+    const p = panel('assetBox');
+    const a = d.assets || {};
+    if (a.total === undefined) { p.empty('资产数据不可用', d.reason || '先同步或导入一份档案', 'overview'); return; }
+    const slots = a.by_slot || {}, sets = a.by_set || {}, q = a.by_quality || {};
+    const slotValues = [1, 2, 3, 4, 5, 6].map((i) => Number(slots[i] !== undefined ? slots[i] : (slots[String(i)] || 0)));
+    const maxSlot = Math.max(1, ...slotValues);
+    const slotHTML = slotValues.map((v, i) =>
+      '<div class="meter"><span class="lab">' + (i + 1) + ' 号位</span><span class="track"><span class="fill" style="width:'
+      + Math.max(2, Math.round(100 * v / maxSlot)) + '%"></span></span><span class="num">' + v + '</span></div>').join('');
+    const setRows = Object.keys(sets).map((k) => ({套装: k, 件数: sets[k]}))
+      .sort((x, y) => y.件数 - x.件数).slice(0, 12);
+    const qRows = Object.keys(q).map((k) => ({星级: k, 件数: q[k]}))
+      .sort((x, y) => Number(y.星级) - Number(x.星级));
+    const CURRENCY_CN = {
+      jade: '勾玉', coin: '金币', s_jade: '魂玉', action_point: '体力', auto_point: '樱饼',
+      mystery_amulet: '神秘的符咒', gold_ofuda: '金符咒', broken_amulet: '破碎的符咒',
+      honor: '荣誉', medal: '勋章', contrib: '贡献', scale: '千纸鹤·白', reverse_scale: '千纸鹤·黑',
+      skin_token: '皮肤券', sp_skin_token: 'SP 皮肤券', demon_soul: '妖怪之魂',
+      realm_raid_pass: '结界挑战券'
+    };
+    const CURRENCY_MAIN = ['jade', 'coin', 'action_point', 's_jade', 'mystery_amulet', 'gold_ofuda'];
+    const cur = a.currencies || {};
+    const delta = a.currencies_delta || {};
+    const curKeys = Object.keys(cur).sort((x, y) => Number(cur[y]) - Number(cur[x]));
+    const curAt = a.currencies_at ? String(a.currencies_at).replace('T', ' ').slice(0, 16) : '';
+    const deltaOf = (k) => {
+      if (!delta.prev || delta.prev[k] === undefined) return '';
+      const v = delta.prev[k];
+      if (!v) return '<span class="muted">持平</span>';
+      const color = v > 0 ? '#2f7d55' : '#b4433a';
+      return '<span style="color:' + color + '">' + (v > 0 ? '↑ +' : '↓ ') + esc(fmtNum(Math.abs(v))) + '</span>';
+    };
+    const realm = a.realm_cards || {};
+    const realmCard = (label, row) => {
+      if (!row) return '<div class="sub-block" style="flex:1;min-width:220px"><h3>' + label + '</h3><div class="muted">快照里没有这一项</div></div>';
+      let left = '—';
+      if (row.ends_at) {
+        const ms = Number(row.ends_at) * 1000 - Date.now();
+        if (ms > 0) left = Math.floor(ms / 3600000) + ' 小时 ' + Math.floor((ms % 3600000) / 60000) + ' 分';
+        else left = '已结束';
+      }
+      return '<div class="sub-block" style="flex:1;min-width:220px"><h3>' + label
+        + (row.active ? '（进行中）' : (row.available ? '（可放置）' : '（未开放）')) + '</h3>'
+        + '<div class="kv"><dt>剩余</dt><dd class="num">' + left + '</dd>'
+        + '<dt>预计勾玉</dt><dd class="num">' + esc(fmtNum(row.expected_jade || 0)) + '</dd>'
+        + '<dt>预计体力</dt><dd class="num">' + esc(fmtNum(row.expected_stamina || 0)) + '</dd></div></div>';
+    };
+    p.ready(
+      '<div class="kpi-grid">'
+      + kpi('御魂总数', a.total, '练度档 ' + (a.maturity || '—'))
+      + kpi('套装种类', Object.keys(sets).length, '按套装去重')
+      + kpi('号位覆盖', Object.keys(slots).length + ' / 6', '有数据的号位')
+      + kpi('星级种类', Object.keys(q).length, '6 星为主')
+      + '</div>'
+      + '<div class="two-col" style="margin-top:12px">'
+      + '<div class="sub-block"><h3>按号位</h3>' + slotHTML + '</div>'
+      + '<div class="sub-block"><h3>货币余额' + (curAt ? ' <span class="muted" style="font-weight:400">· 更新于 ' + esc(curAt) + '</span>' : '') + '</h3>'
+      + (curKeys.length
+        ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 18px">' + curKeys.map((k) =>
+            '<div class="kv" style="margin:0"><dt title="' + esc(k) + '"><span style="display:inline-block;width:18px;height:18px;line-height:18px;border-radius:50%;text-align:center;font-size:11px;color:#fff;margin-right:6px;vertical-align:-3px;background:hsl(' + ((k.length * 53 + k.charCodeAt(0)) % 360) + ',45%,42%)">' + esc((CURRENCY_CN[k] || k).slice(0, 1)) + '</span>' + esc(CURRENCY_CN[k] || k) + '</dt>'
+            + '<dd class="num">' + esc(fmtNum(cur[k])) + ' ' + deltaOf(k) + '</dd></div>').join('') + '</div>'
+          + '<div class="muted" style="margin-top:8px">数据源：平安志采集快照'
+          + (delta.points ? ' · 本地历史 ' + delta.points + ' 个采样点' : '')
+          + (delta.prev ? '' : ' · 还需要第 2 次采集才有环比') + '</div>'
+        : '<div class="muted">未取到货币余额：平安志还没导入过采集快照（current-data-*.json）</div>')
+      + '</div></div>'
+      + ((realm.own || realm.foster)
+        ? '<div class="two-col" style="margin-top:10px">' + realmCard('己方结界', realm.own) + realmCard('寄养结界', realm.foster) + '</div>'
+        : '')
+      /* 账号资产到此结束：道具/门票、加成状态、套装 Top12、星级分布 已按要求删除 */
+    );
+  }
+
+  /* ---------------------------------------------------------------- 活动 */
+  async function loadActivities() {
+    const p = panel('actBox');
+    p.loading('正在读取活动与每周任务…');
+    try {
+      const d = await api('/workbench/activities?limit=40');
+      const r = d.report || {};
+      if (d.ok === false && !r.total) { p.empty('活动数据暂不可用', d.reason || ''); return; }
+      const rows = r.rows || [];
+      const chips = Object.keys(r.by_status || {}).map((k) =>
+        '<span class="tag mini">' + esc(cn(k)) + ' ' + r.by_status[k] + '</span>').join(' ');
+      if (!rows.length) { p.empty('没有活动数据', '未检测到本地活动包，跑一次活动任务后再看', 'activities'); return; }
+      const cols = [
+        {k: 'status', label: '状态', render: (row) => '<span class="tag '
+          + (STATUS_CLASS[row.status] || 'idle') + '">' + esc(STATUS_CN[row.status] || row.status || '—') + '</span>'},
+        {k: 'title', label: '活动', render: (row) => ellHTML(row.title || '—', 340)},
+        {k: 'hours_left', label: '剩余(小时)', cls: 'num', render: (row) => esc(row.hours_left === undefined || row.hours_left === null ? '—' : fmtNum(row.hours_left))},
+        {k: 'tags', label: '标签', cls: 'hide-m', render: (row) => (row.tags || []).map((t) => '<span class="tag mini">' + esc(t) + '</span>').join(' ') || '—'},
+      ];
+      p.ready('<div class="row" style="justify-content:space-between;margin-bottom:7px"><span class="muted">共 '
+        + (r.total || 0) + ' 条 · 公告 ' + ((d.announcements || {}).total || 0) + ' 条</span><span class="muted">'
+        + chips + '</span></div>' + makeTable(cols, rows, {sortKey: 'hours_left', empty: '没有活动数据'}));
+    } catch (e) {
+      p.error('活动加载失败：' + e.message, 'activities');
+    }
+  }
+
+  /* ---------------------------------------------------------------- 寮 */
+  async function loadGuild() {
+    const gp = panel('guildBox');
+    gp.loading('正在读取寮数据…');
+    try {
+      const g = await api('/workbench/guild');
+      if (g.ok === false) {
+        gp.empty('寮数据暂不可用', g.reason || '');
+      } else {
+        const snapshot = g.snapshot;
+        const rows = g.event_rows || [];
+        gp.ready('<div class="kpi-grid">'
+          + kpi('寮快照', snapshot ? '有' : '无', snapshot ? ('等级 ' + (snapshot.level || '—') + ' · 成员 ' + (snapshot.members || '—')) : '快照未包含寮资料')
+          + kpi('本地成员', g.members === undefined ? '—' : g.members, '手工维护的成员')
+          + kpi('活动记录', g.events === undefined ? '—' : g.events, '来自记录的寮活动')
+          + '</div>'
+          + (rows.length ? '<div class="sub-block" style="margin-top:10px"><h3>活动明细</h3>'
+            + autoTable(rows, '没有活动明细') + '</div>' : ''));
+      }
+    } catch (e) {
+      gp.error('寮数据加载失败：' + e.message, 'guild');
+    }
+    const dp = panel('domainsBox');
+    dp.loading('正在读取数据域…');
+    try {
+      const dm = await api('/workbench/domains');
+      if (dm.ok === false) { dp.empty('数据域暂不可用', dm.reason || ''); return; }
+      const inner = dm.domains || dm;
+      const rows = Object.keys(inner).filter((k) => k !== 'ok').map((k) => {
+        const v = inner[k];
+        return {
+          数据域: k,
+          状态: (isObj(v) && v.ok === false) ? '不可用' : '可用',
+          条数: isObj(v) ? (v.count !== undefined ? v.count : (v.total !== undefined ? v.total : '')) : (Array.isArray(v) ? v.length : ''),
+          说明: isObj(v) ? (v.reason || Object.keys(v).filter((x) => x !== 'ok').slice(0, 3).join(', ')) : '',
+        };
+      });
+      dp.ready(rows.length ? '<h3>数据域（' + rows.length + '）</h3>' + autoTable(rows, '没有数据域信息')
+        : '<div class="state empty"><span class="ico">空</span><div class="body">没有数据域信息</div></div>');
+    } catch (e) {
+      dp.error('数据域加载失败：' + e.message, 'guild');
+    }
+  }
+
+  /* ---------------------------------------------------------------- 快照 / 备份 / 采集 / meta */
+  async function loadSnapshots() {
+    const p = panel('snapshotBox');
+    p.loading('正在读取快照列表…');
+    try {
+      const d = await api('/workbench/snapshots');
+      if (d.ok === false) { p.empty('快照暂不可用', d.reason || '找不到平安志快照', 'snapshots'); return; }
+      const items = d.items || [];
+      if (!items.length) { p.empty('还没有快照', d.reason || '在平安志 App 里采集一次，再刷新这里', 'snapshots'); return; }
+      const cols = [
+        {k: 'snapshot_id', label: '快照', render: (r) => ellHTML(r.snapshot_id, 200)},
+        {k: 'time', label: '时间', render: (r) => esc(fmtTime(r.time))},
+        {k: 'source', label: '来源', render: (r) => r.source ? '<span class="tag mini">' + esc(r.source) + '</span>' : '—'},
+        {k: 'items', label: '物品', cls: 'num'},
+        {k: 'souls', label: '御魂', cls: 'num'},
+        {k: 'integrity', label: '完整性', render: (r) => integrityTag(r.integrity)},
+        {k: 'completeness', label: '采集完整度', cls: 'hide-m', render: (r) => r.completeness
+          ? '<span class="tag mini">' + esc(COMPLETE_CN[r.completeness] || r.completeness) + '</span>' : '—'},
+      ];
+      p.ready((d.note ? '<div class="muted" style="margin-bottom:8px">' + esc(d.note) + '</div>' : '')
+        + makeTable(cols, items, {sortKey: 'time', empty: '还没有快照'}));
+    } catch (e) {
+      p.error('快照加载失败：' + e.message, 'snapshots');
+    }
+  }
+  async function loadBackups() {
+    const p = panel('backupBox');
+    p.loading('正在读取备份列表…');
+    try {
+      const d = await api('/workbench/backups');
+      if (d.ok === false) { p.empty('备份列表暂不可用', d.reason || '', 'backups'); return; }
+      const items = d.items || [];
+      const pzItems = (d.pinganzhi && d.pinganzhi.items) || [];
+      const cols = [
+        {k: 'id', label: '备份', render: (r) => ellHTML(r.id, 200)},
+        {k: 'time', label: '时间', render: (r) => esc(fmtTime(r.time))},
+        {k: 'size', label: '大小', cls: 'num', render: (r) => esc(fmtBytes(r.size)), sortVal: (r) => Number(r.size) || 0},
+        {k: 'path', label: '路径', cls: 'hide-m', render: (r) => ellHTML(r.path, 360)},
+        {k: 'note', label: '备注', render: (r) => ellHTML(r.note || '—', 180)},
+      ];
+      let html = items.length
+        ? makeTable(cols, items, {sortKey: 'time', empty: '还没有备份'})
+        : '<div class="state empty"><span class="ico">空</span><div class="body"><b>OAS 这边还没有备份</b>'
+          + '<span class="sub">点上方「立即备份」生成第一份；改评分标准前建议先备份</span></div></div>';
+      if (pzItems.length) {
+        html += '<div class="sub-block" style="margin-top:10px"><h3>平安志自带的备份（只读）</h3>'
+          + makeTable(cols, pzItems, {sortKey: 'time', empty: '没有平安志备份'}) + '</div>';
+      }
+      const metaRows = [];
+      if (d.dir) metaRows.push('<span class="muted">备份目录：' + ellHTML(d.dir, 420) + '</span>');
+      if (d.note) metaRows.push('<span class="muted">' + esc(d.note) + '</span>');
+      if (metaRows.length) html += '<div class="row" style="margin-top:8px">' + metaRows.join('<span class="sep"></span>') + '</div>';
+      p.ready(html);
+    } catch (e) {
+      p.error('备份列表加载失败：' + e.message, 'backups');
+    }
+  }
+  async function createBackup() {
+    const note = ($('backupNote').value || '').trim();
+    await act(null, async () => {
+      const d = await api('/workbench/backups/create', {note: note});
+      if (d.ok === false) throw new Error(d.reason || d.error || '备份失败');
+      await loadBackups();
+      const b = d.backup || {};
+      toast('备份完成 · ' + fmtBytes(b.size) + (b.id ? ' · ' + b.id : ''), 'ok');
+      $('backupNote').value = '';
+      return null;
+    });
+  }
+  async function loadAcquisitions() {
+    const p = panel('acqBox');
+    p.loading('正在读取采集记录…');
+    const limit = $('acqLimit').value || '20';
+    try {
+      const d = await api('/workbench/acquisitions?limit=' + encodeURIComponent(limit));
+      if (d.ok === false) { p.empty('采集记录暂不可用', d.reason || '', 'acquisitions'); return; }
+      const items = d.items || [];
+      if (!items.length) { p.empty('还没有采集记录', d.reason || '从平安志同步或导入档案后会产生记录', 'acquisitions'); return; }
+      const cols = [
+        {k: 'time', label: '时间', render: (r) => esc(fmtTime(r.time))},
+        {k: 'source', label: '来源', render: (r) => r.source ? '<span class="tag mini">' + esc(r.source) + '</span>' : '—'},
+        {k: 'format', label: '格式', render: (r) => r.format ? '<span class="tag mini">' + esc(r.format) + '</span>' : '—'},
+        {k: 'result', label: '结果', render: (r) => r.result ? '<span class="tag mini">' + esc(cn(r.result)) + '</span>' : '—'},
+        {k: 'items', label: '物品', cls: 'num'},
+        {k: 'souls', label: '御魂', cls: 'num'},
+        {k: 'snapshot_id', label: '快照', cls: 'hide-m', render: (r) => ellHTML(r.snapshot_id || '—', 200)},
+      ];
+      p.ready(makeTable(cols, items, {sortKey: 'time', empty: '还没有采集记录'}));
+    } catch (e) {
+      p.error('采集记录加载失败：' + e.message, 'acquisitions');
+    }
+  }
+  async function loadMeta() {
+    const p = panel('metaBox');
+    p.loading('正在读取数据源状态…');
+    try {
+      const d = await api('/workbench/meta');
+      if (d.ok === false) { p.empty('数据源状态不可用', d.reason || '', 'meta'); return; }
+      bus.meta = d;
+      const pz = d.pinganzhi || {};
+      const c = d.counts || {};
+      p.ready('<div class="kpi-grid">'
+        + kpi('数据源', d.data_source || '—', '本地只读', true)
+        + kpi('平安志库', pz.available ? '可用' : '不可用', pz.path || '未找到数据库', true)
+        + kpi('御魂', c.souls === undefined ? '—' : c.souls, '当前档案')
+        + kpi('式神', c.shikigami === undefined ? '—' : c.shikigami, '当前档案')
+        + kpi('待办', c.todos === undefined ? '—' : c.todos, '平安志待办表')
+        + kpi('最近同步', fmtTime(d.last_sync), 'OAS store', true)
+        + '</div>'
+        + '<div class="row" style="margin-top:12px"><span class="muted">小工具</span>'
+        + '<button class="sm" data-act="refresh">刷新全部</button>'
+        + '<button class="sm" data-act="sample">采样监控</button>'
+        + '<button class="sm" data-act="backup-create">立即备份</button>'
+        + '<a class="btn-link sm" href="/workbench/profiles/export" download>导出当前档案</a>'
+        + '<a class="btn-link sm" href="/workbench/monitor/trend?days=30" target="_blank" rel="noopener">监控趋势 JSON</a>'
+        + '</div>');
+      updateTopbar();
+    } catch (e) {
+      p.error('数据源状态读取失败：' + e.message, 'meta');
+    }
+  }
+
+  /* ---------------------------------------------------------------- 版本 */
+  async function loadStdVersions() {
+    const p = panel('standardsVerBox');
+    p.loading('正在读取标准版本…');
+    try {
+      const d = await api('/workbench/standards/versions');
+      if (d.ok === false) { p.empty('标准版本暂不可用', d.reason || '', 'stdVersions'); return; }
+      const items = d.items || [];
+      const current = items.find((row) => row.id === d.active);
+      $('stdVersionHint').textContent = '当前启用：' + (current ? (current.name || d.active) + ' · v' + (current.version || '—') : (d.active || '未知'));
+      if (d.active) {
+        const select = $('standard');
+        if (Array.prototype.some.call(select.options, (o) => o.value === d.active)) select.value = d.active;
+      }
+      if (!items.length) { p.empty('没有标准版本', '检查 tasks/Workbench/data/score_standards.json', 'stdVersions'); return; }
+      const cols = [
+        {k: 'name', label: '标准', render: (r) => '<b>' + esc(r.name || r.id) + '</b>'},
+        {k: 'version', label: '版本', cls: 'num', render: (r) => esc(r.version || '—')},
+        {k: 'id', label: '编号', cls: 'hide-m', render: (r) => ellHTML(r.id, 220)},
+        {k: 'rule_count', label: '规则数', cls: 'num'},
+        {k: 'status', label: '状态', render: (r) => r.status ? tag('idle', cn(r.status)) : '—'},
+        {k: 'updated', label: '更新时间', render: (r) => esc(fmtTime(r.updated))},
+        {k: 'active', label: '启用', render: (r) => r.active ? tag('active', '已启用') : '<span class="muted">未启用</span>'},
+        {k: 'ops', label: '操作', render: (r) => r.active
+          ? '<span class="muted">当前版本</span>'
+          : '<button class="sm" data-act="activate" data-id="' + esc(r.id) + '">启用</button>'},
+      ];
+      p.ready(makeTable(cols, items, {empty: '没有标准版本'}));
+    } catch (e) {
+      p.error('标准版本加载失败：' + e.message, 'stdVersions');
+    }
+  }
+  async function activateStandard(id) {
+    const label = '已启用标准 ' + id;
+    await act(null, async () => {
+      const d = await api('/workbench/standards/activate', {version_id: id});
+      if (d.ok === false) throw new Error(d.reason || d.error || '启用失败');
+      const select = $('standard');
+      if (Array.prototype.some.call(select.options, (o) => o.value === id)) {
+        select.value = id;
+      }
+      try { await loadStandards(); } catch (e) { /* 标准列表失败时保留原选项 */ }
+      await Promise.all([loadStdVersions(), loadSouls(true), loadTodos(), loadOverview()]);
+      return label;
+    }, label);
+  }
+
+  /* ---------------------------------------------------------------- 档案 / 任务 */
+  function fillSelect(select, rows, chosen) {
+    select.replaceChildren(...rows.map((row) => new Option(row.label, row.id)));
+    if (rows.some((row) => row.id === chosen)) select.value = chosen;
+  }
+  async function loadProfiles() {
+    try {
+      const d = await api('/workbench/profiles');
+      const options = (rows) => (rows || []).map((p) => ({
+        id: p.id, label: p.server ? p.name + ' · ' + p.server : p.name,
+      }));
+      const local = options(d.profiles);
+      fillSelect($('profiles'), local.length ? local : [{id: '', label: '暂无本地档案'}], d.current);
+      const paz = options((d.paz && d.paz.profiles || []).filter((p) => p.has_snapshot));
+      fillSelect($('pazProfiles'), paz.length ? paz : [{id: '', label: '暂无可用快照'}], d.current);
+      if (!local.length) $('archiveSource').textContent = '还没有本地档案，可从平安志同步或导入 JSON';
+    } catch (e) {
+      toast('档案列表读取失败 · ' + e.message, 'err');
+      $('archiveSource').textContent = '档案列表读取失败：' + e.message;
+    }
+  }
+  async function changeArchive(path, data, okText) {
+    await api('/workbench/profiles/' + path, data);
+    shardRequest += 1;
+    matrixRequest += 1;
+    $('speedRows').innerHTML = '';
+    $('panelOut').innerHTML = '';
+    $('panelMsg').textContent = '';
+    await refreshAll();
+    toast(okText, 'ok');
+  }
+  function selectArchive() {
+    const id = $('profiles').value;
+    if (!id) return;
+    act(null, () => changeArchive('select', {id: id}, '已切换档案 · ' + ($('profiles').selectedOptions[0] || {}).textContent), '正在切换档案…');
+  }
+  function syncArchive() {
+    const id = $('pazProfiles').value;
+    if (!id) {
+      toast('平安志没有可同步的角色快照', 'err');
+      return;
+    }
+    act(null, () => changeArchive('sync', {id: id}, '已从平安志同步档案'), '正在同步平安志快照…');
+  }
+  async function importArchive() {
+    const file = $('archiveFile').files[0];
+    $('archiveFile').value = '';
+    if (!file) { toast('请先选择一个 JSON 档案文件', 'err'); return; }
+    let data;
+    try {
+      data = JSON.parse(await file.text());
+    } catch (e) {
+      toast('这个文件不是合法 JSON · ' + e.message, 'err');
+      return;
+    }
+    act(null, () => changeArchive('import', data, '已导入档案 · ' + file.name), '正在导入档案…');
+  }
+  async function loadTasks() {
+    const p = panel('tasksBox');
+    p.loading('正在读取任务记录…');
+    try {
+      const d = await api('/workbench/tasks');
+      if (d.ok === false) { p.empty('任务记录暂不可用', d.reason || '', 'tasks'); return; }
+      $('taskTotal').textContent = '共 ' + (d.total || 0) + ' 条';
+      const recent = (d.recent || []).slice().reverse();
+      if (!recent.length) { p.empty('还没有任务草稿', '点上方「保存强化草稿 / 清理草稿」生成一份', 'tasks'); return; }
+      p.ready(recent.map((row) => {
+        const label = {strengthen: '强化', cleanup: '清理', workbench_evidence: '证据整理'}[row.kind] || row.kind;
+        const items = (row.items || []).map((item) => (typeof item === 'object' && item !== null
+          ? {套装: item.set, 号位: item.slot, 主属性: item.main, 分数: item.score, 编号: item.idx}
+          : {记录: item}));
+        return '<details style="margin-bottom:8px"><summary style="cursor:pointer"><b>' + esc(label) + '</b> · '
+          + esc(row.status === 'draft' ? '草稿' : (row.status || '—')) + ' · ' + esc(fmtTime(row.ts))
+          + ' · ' + items.length + ' 件</summary>' + (items.length ? autoTable(items, '没有明细') : '') + '</details>';
+      }).join(''));
+    } catch (e) {
+      p.error('任务记录加载失败：' + e.message, 'tasks');
+    }
+  }
+  async function draftTask(kind) {
+    const label = kind === 'cleanup' ? '清理草稿' : '强化草稿';
+    await act(null, async () => {
+      const d = await api('/workbench/tasks/draft', {kind: kind, standard: $('standard').value});
+      if (d.ok === false) throw new Error(d.reason || d.error || '生成失败');
+      await Promise.all([loadTasks(), loadOverview()]);
+      const count = (d.task && (d.task.items || []).length) || 0;
+      toast('已保存' + label + ' · ' + count + ' 件', 'ok');
+      return null;
+    });
+  }
+
+  async function loadUiDiagnosis() {
+    const box = $('uiDiagBox');
+    const kpi = $('uiDiagKpi');
+    if (!box) return;
+    const cfg = ($('uiDiagCfg') ? $('uiDiagCfg').value : '').trim();
+    const onlyUi = $('uiDiagOnly') ? $('uiDiagOnly').checked : false;
+    try {
+      const qs = '?limit=30' + (cfg ? '&config=' + encodeURIComponent(cfg) : '');
+      const d = await api('/workbench/ui-diagnosis' + qs);
+      if (d.ok === false) throw new Error(d.error || '诊断接口失败');
+      if ($('uiDiagStamp')) $('uiDiagStamp').textContent = '扫描于 ' + (d.scanned_at || '刚刚');
+      if (kpi) {
+        kpi.innerHTML = [
+          {k: '扫描故障数', v: d.total || 0, s: cfg || '全部账号'},
+          {k: '判定为 UI 适配问题', v: d.ui_issue_count || 0, s: '阈值/坐标/弹窗/OCR'},
+          {k: '非 UI 问题', v: d.non_ui_count || 0, s: '代码逻辑/网络/ADB'},
+          {k: '可一键微调阈值', v: d.fixable_threshold_count || 0, s: '自动备份可回滚'},
+        ].map((x) => '<div class="kpi"><div class="k">' + esc(x.k) + '</div><div class="v">'
+          + esc(x.v) + '</div><div class="s">' + esc(x.s) + '</div></div>').join('');
+      }
+      const rows = (d.items || []).filter((it) => !onlyUi || it.is_ui_issue);
+      if (!rows.length) {
+        box.innerHTML = '<div class="state empty"><div class="body">'
+          + (onlyUi ? '近期未发现由 UI 适配导致的报错。' : '暂无近期报错记录。') + '</div></div>';
+        return;
+      }
+      const body = rows.map((it) => {
+        const verdict = it.is_ui_issue
+          ? tag('bad', 'UI适配问题 · ' + Math.round((it.confidence || 0) * 100) + '%')
+          : tag('ok', '非UI问题');
+        const catTag = tag(it.is_ui_issue ? 'warn' : 'idle', it.category_label || it.category || '—');
+        const imgBtn = it.before_image
+          ? '<a class="btn-link sm" href="' + esc(it.before_image) + '" target="_blank">现场截屏</a> '
+          : '';
+        const fix = it.fixable_threshold;
+        const fixBtn = fix
+          ? '<button class="primary sm" data-act="ui-diag-fix-thr" data-file="' + esc(fix.image_json)
+            + '" data-name="' + esc(fix.item_name) + '" data-thr="' + esc(fix.suggested_threshold)
+            + '">微调阈值→' + esc(fix.suggested_threshold) + '</button>'
+          : '';
+        return '<tr>'
+          + '<td class="num">' + esc(fmtTime(it.time)) + '</td>'
+          + '<td><b>' + esc(it.config || '—') + '</b><div class="muted">' + esc(it.task || '—') + '</div></td>'
+          + '<td>' + verdict + '<div style="margin-top:3px">' + catTag + '</div></td>'
+          + '<td><div>' + esc(it.summary || '—') + '</div><div class="muted" style="margin-top:3px">建议：'
+            + esc(it.suggestion || '—') + '</div></td>'
+          + '<td style="white-space:nowrap">' + imgBtn + fixBtn + '</td>'
+          + '</tr>';
+      }).join('');
+      box.innerHTML = '<div class="tbl-wrap"><table class="tbl"><thead><tr>'
+        + '<th>时间</th><th>账号 / 任务</th><th>归因结论</th><th>定位证据与修复建议</th><th>操作</th>'
+        + '</tr></thead><tbody>' + body + '</tbody></table></div>';
+    } catch (e) {
+      box.innerHTML = '<div class="state error"><div class="body">UI 适配诊断加载失败：' + esc(e.message || e) + '</div></div>';
+    }
+  }
+
+  async function applyUiThresholdFix(el) {
+    const file = el.dataset.file;
+    const name = el.dataset.name;
+    const thr = Number(el.dataset.thr);
+    await act(el, async () => {
+      const d = await api('/workbench/ui-diagnosis/apply-threshold', {
+        image_json: file,
+        item_name: name,
+        new_threshold: thr,
+      });
+      if (d.ok === false) throw new Error(d.error || '调整失败');
+      await loadUiDiagnosis();
+      toast('已微调 ' + name + ' 阈值: ' + d.old_threshold + ' → ' + d.new_threshold + '（原文件已备份）', 'ok');
+      return null;
+    });
+  }
+
+  /* ---------------------------------------------------------------- 加载编排 */
+  Object.assign(LOADERS, {
+    overview: loadOverview,
+    monitor: loadMonitor,
+    uiDiagnosis: loadUiDiagnosis,
+    souls: loadSouls,
+    todos: () => loadTodos(),
+    todoHistory: loadTodoHistory,
+    stdVersions: loadStdVersions,
+    roster: loadRoster,
+    shards: loadShards,
+    headtail: loadHeadTail,
+    activities: loadActivities,
+    profiles: loadProfiles,
+    tasks: loadTasks,
+    guild: loadGuild,
+    snapshots: loadSnapshots,
+    backups: loadBackups,
+    acquisitions: loadAcquisitions,
+    meta: loadMeta,
+    panelHistory: loadPanelHistory,
+    speedHistory: loadSpeedHistory,
+  });
+
+  async function refreshAll() {
+    $('stamp').textContent = '刷新中…';
+    try { await loadStandards(); } catch (e) { toast('评分标准加载失败 · ' + e.message, 'err'); }
+    try { await loadStdVersions(); } catch (e) { /* 面板已显示错误 */ }
+    await Promise.allSettled([loadMeta(), loadTodos(), loadTodoHistory()]);
+    const keys = Object.keys(LOADERS).filter((key) => ['meta', 'todos', 'todoHistory'].indexOf(key) < 0);
+    const results = await Promise.allSettled(keys.map((key) => LOADERS[key]()));
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    updateTopbar();
+    $('stamp').textContent = '更新于 ' + new Date().toLocaleTimeString('zh-CN', {hour12: false})
+      + (failed ? ' · ' + failed + ' 项失败' : '');
+  }
+
+  /* ---------------------------------------------------------------- 事件分发 */
+  const ACTIONS = {
+    refresh: (el) => act(el, refreshAll, '已刷新全部数据'),
+    retry: (el) => {
+      const fn = LOADERS[el.dataset.loader];
+      if (fn) act(el, fn, '已重新加载');
+    },
+    sample: (el) => act(el, async () => {
+      if (!$('standard').value) throw new Error('评分标准还没加载好');
+      await api('/workbench/monitor/sample', {standard: $('standard').value});
+      await Promise.all([loadMonitor(), loadOverview(), loadMeta()]);
+      return '已采样一次监控点';
+    }, '已采样一次监控点', '正在采样…'),
+    'souls-reload': (el) => act(el, async () => {
+      await loadSouls(true);
+      return '已按「' + ($('standard').selectedOptions[0] || {}).textContent + '」重算';
+    }, '已按当前标准重算', '重算中…'),
+    'souls-search': (el) => act(el, async () => {
+      soulState.q = ($('soulQ') ? $('soulQ').value : '') || '';
+      soulState.set = ($('soulSet') ? $('soulSet').value : '') || '';
+      soulState.slot = ($('soulSlot') ? $('soulSlot').value : '') || '';
+      soulState.size = Number($('soulSize') ? $('soulSize').value : soulState.size) || soulState.size;
+      await loadSouls(true);
+      return '已筛选 · 共 ' + soulState.total + ' 颗';
+    }, '已筛选御魂', '筛选中…'),
+    'souls-reset': (el) => act(el, async () => {
+      soulState.q = '';
+      soulState.set = '';
+      soulState.slot = '';
+      await loadSouls(true);
+      return '筛选已重置 · 共 ' + soulState.total + ' 颗';
+    }, '筛选已重置'),
+    'souls-page': (el) => act(el, async () => {
+      soulState.page = Math.max(1, Number(el.dataset.page) || 1);
+      await loadSouls();
+      return '第 ' + soulState.page + ' 页';
+    }, null, '翻页中…'),
+    soul: (el) => openSoulDetail(el.dataset.id),
+    'soul-load': () => act(null, () => loadSoulDetail(), '已加载御魂详情'),
+    'todo-status': (el) => {
+      loadTodos(el.dataset.status).then(() => {
+        if (!$('todoBox').dataset.state || $('todoBox').dataset.state !== 'error') {
+          toast('已切换到「' + cn(el.dataset.status) + '」', 'ok');
+        }
+      });
+    },
+    todos: (el) => act(el, () => loadTodos(), '待办已刷新'),
+    'todos-reload': (el) => act(el, () => loadTodos(), '待办已刷新'),
+    todo: (el) => decideTodo(el.dataset.id, el.dataset.action),
+    'todo-view': (el) => openSoulDetail(el.dataset.soul),
+    'roster-search': () => {
+      rosterState.q = ($('rosterQ') ? $('rosterQ').value : '') || '';
+      renderRoster();
+      toast(rosterState.q ? '已按「' + rosterState.q + '」筛选式神' : '已清空筛选，显示全部式神', 'ok');
+    },
+    'roster-view': (el) => { setActiveNav('roster-sec'); openRosterDetail(el.dataset.name); },
+    'roster-load': () => act(null, () => loadRosterDetail(), '已加载式神详情'),
+    'shard-query': (el) => act(el, () => loadShards(), '碎片查询完成', '查询中…'),
+    'shard-matrix': (el) => act(el, () => loadShardMatrix(el.dataset.name), '跨角色矩阵已加载', '查询中…'),
+    'panel-run': (el) => act(el, () => runPanel(), null, '计算中…'),
+    'speed-run': (el) => act(el, () => previewSpeed(), null, '模拟中…'),
+    'snapshots-reload': (el) => act(el, () => loadSnapshots(), '快照已刷新'),
+    'backups-reload': (el) => act(el, () => loadBackups(), '备份列表已刷新'),
+    'backup-create': (el) => { createBackup(); },
+    'acq-reload': (el) => act(el, () => loadAcquisitions(), '采集记录已刷新'),
+    'versions-reload': (el) => act(el, () => loadStdVersions(), '标准版本已刷新'),
+    activate: (el) => { activateStandard(el.dataset.id); },
+    'archive-sync': (el) => syncArchive(),
+    'archive-import': (el) => importArchive(),
+    'task-draft': (el) => draftTask(el.dataset.kind),
+    'panel-history': (el) => act(el, () => loadPanelHistory(), '计算记录已刷新'),
+    'speed-history': (el) => act(el, () => loadSpeedHistory(), '速度记录已刷新'),
+    'ui-diag-reload': (el) => act(el, () => loadUiDiagnosis(), 'UI 适配诊断已刷新', '扫描中…'),
+    'ui-diag-fix-thr': (el) => applyUiThresholdFix(el),
+  };
+
+  function bindEvents() {
+    document.addEventListener('click', (event) => {
+      const th = event.target.closest('th[data-tid]');
+      if (th) {
+        const tid = th.dataset.tid;
+        const table = TABLES[tid];
+        const key = th.dataset.k;
+        if (!table) return;
+        if (table.sortKey === key) table.dir = -(table.dir || -1);
+        else { table.sortKey = key; table.dir = -1; }
+        const node = document.querySelector('table[data-tid="' + tid + '"]');
+        if (node) node.parentElement.outerHTML = renderTable(tid);
+        return;
+      }
+      const el = event.target.closest('[data-act]');
+      if (!el) return;
+      const fn = ACTIONS[el.dataset.act];
+      if (!fn) return;
+      event.preventDefault();
+      try {
+        fn(el);
+      } catch (e) {
+        toast('操作失败 · ' + (e.message || e), 'err');
+      }
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      const target = event.target.closest('[data-enter]');
+      if (!target) return;
+      const action = target.dataset.enter;
+      const fn = ACTIONS[action];
+      if (fn) {
+        event.preventDefault();
+        fn(target);
+      }
+    });
+
+    $('standard').addEventListener('change', () => {
+      act(null, async () => {
+        await loadSouls(true);
+        return '已按「' + ($('standard').selectedOptions[0] || {}).textContent + '」重算';
+      }, '已切换标准');
+    });
+    $('profiles').addEventListener('change', selectArchive);
+    $('acqLimit').addEventListener('change', () => loadAcquisitions());
+    if ($('uiDiagOnly')) $('uiDiagOnly').addEventListener('change', () => loadUiDiagnosis());
+  }
+
+  /* ---------------------------------------------------------------- 启动 */
+  function boot() {
+    initNavObserver();
+    bindEvents();
+    renderTodoTabs();
+    loadAllInitial().then(applyDeepLink);
+  }
+  function applyDeepLink() {
+    let params;
+    try { params = new URLSearchParams(location.search); } catch (e) { return; }
+    const soul = params.get('soul');
+    if (soul) {
+      $('soulDetailId').value = soul;
+      loadSoulDetail(soul);
+    }
+    const roster = params.get('roster');
+    if (roster) {
+      $('rosterDetailName').value = roster;
+      loadRosterDetail(roster);
+    }
+    setTimeout(scrollToHash, 400);
+    setTimeout(scrollToHash, 1400);
+  }
+  function scrollToHash() {
+    const raw = (location.hash || '').replace('#', '');
+    if (!raw) return;
+    const target = document.getElementById(raw);
+    if (target) target.scrollIntoView({block: 'start', behavior: 'auto'});
+  }
+  async function loadAllInitial() {
+    $('stamp').textContent = '加载中…';
+    try {
+      await loadStandards();
+    } catch (e) {
+      toast('评分标准加载失败 · ' + e.message, 'err');
+    }
+    await refreshAll();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();
+</script>
+</body>
+</html>

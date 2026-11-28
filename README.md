@@ -1,0 +1,133 @@
+<img src="docs/assets/notice-personal-use.svg" alt="目前功能和UI 初期逐步优化中 不是很完善，有兴趣的可以自己去修改" width="920">
+
+> **🔴 目前功能和 UI 初期逐步优化中 不是很完善 —— 有兴趣的可以自己去修改**
+
+---
+
+# OnmyojiAutoScript Desktop（OAS 电脑端魔改增强版）
+
+> 一个基于上游 **OnmyojiAutoScript (OAS)** 与 **OASX** 深度自改维护的 **Windows 电脑端阴阳师自动化脚本完整源码库**，包含：
+> - **`oas/`**：Python 3.10 自动化调度与任务引擎（64 项日常/周常/活动任务 + 自动御魂强化 + 百鬼棋局稳前四 + 自动阵容适配 + 御魂工作台 + AI 视觉自愈）
+> - **`oasx/`**：Flutter Windows 桌面客户端源码（和风界面重构、资产总览、实时日志与全中文词条）
+
+- **最新版 Windows 桌面客户端成品下载（`v0.3.2-desktop`）**：
+  - **GitHub Releases**：[前往下载 v0.3.2-desktop](https://github.com/Jacklove331-source/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop)
+  - **GitCode 国内极速镜像**：[前往下载 v0.3.2-desktop](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop)
+- **姊妹仓库（手机免 Root 后台虚拟屏版）**：
+  - [OnmyojiAutoScript-All (GitHub)](https://github.com/Jacklove331-source/OnmyojiAutoScript-All) ｜ [GitCode 国内镜像](https://gitcode.com/wrsndm1/oas-private)
+- **开源协议**：[GNU General Public License v3.0](LICENSE)
+
+---
+
+## 一、整体架构
+
+```mermaid
+flowchart LR
+    UI["OASX 桌面端 (oasx/)<br/>Flutter Windows 客户端 · 资产总览 · 参数配置 · 实时监控"]
+    API["本地 FastAPI / WebSocket 服务<br/>调度控制 · 实时日志 · 平安志御魂工作台 WebUI"]
+    CORE["OAS 任务引擎 (oas/)<br/>64 项自动化任务 · 百鬼棋局策略 · 自动御魂强化 · 自动阵容"]
+    OCR["离线视觉识别层<br/>PP-OCRv6_small + OpenCV 模板匹配 + 可选 AI 视觉自愈"]
+    EMU["安卓模拟器 (MuMu 12 等)<br/>nemu_ipc 极速截屏 + minitouch 拟人触控 + ADB 断连自愈"]
+
+    UI <--> API
+    API <--> CORE
+    CORE --> OCR
+    CORE <--> EMU
+```
+
+---
+
+## 二、核心增强特性（相比上游 OAS / OASX）
+
+### 1. 自动批量强化御魂（`SoulEnhance` · 平安志 28 条规则）
+- **双模式联动**：支持直接读取本地「御魂工作台」强化草稿，也支持**内置平安志（铁血战士胖虎 v16）28 条分档规则**（低 / 中 / 高三档练度），混合模式先消化草稿再按规则补扫。
+- **贪吃鬼精准阶梯强化与数学止损**：按 `+3 / +6 / +9 / +12 / +15` 阶梯精准喂料（贪吃鬼不足时仅兜底 4★ 青吉鬼，绝不碰六星坯子）；每步自动关闭强化结算浮层、剥离非百分比副属性强化角标粘连并实时计算理论得分上限，达标自动上锁，歪腿自动标记「弃置」（绝不直接奉纳）。
+- **多层安全熔断**：支持「仅试跑预览（0 金币消耗）」、最低金币安全保留线与狗粮耗尽自动停机。
+
+### 2. 百鬼棋局「随机应变」稳前四优化（`Chess`）
+- **50 金满利息速拉人口节奏**：1~4 阶纯买经验不瞎 D、3~5 阶卡 50 金吃满利息滚雪球、6~7 阶稳血冲 8 人口、决赛圈自动降保留线全力搜 2★ 五费与 3★ 主C。
+- **买卡排序与御魂防烂手**：商店按「未上阵核心 > 听牌追星 > 高费核心 > 过渡位」购买；御魂采用分级溢出分配彻底消除烂手堵死手牌，灰度缓存扫描提速约 10 倍。
+- **随机应变防抖与防崩溃**：副羁绊防抖惯性 + 听牌加权 + 上阵权重分层；补全战力符咒阶段评分与「发现御魂/发现纹章」智能三选一；手满召回系统卡先自动清手牌腾格且温和跳过，杜绝高排名好局崩盘。
+
+### 3. 自动阵容适配与全局自动解锁（`AutoLineup`）
+- 结合本地御魂/式神快照自动规划并应用副本预设阵容；开启自动阵容后，在御魂、觉醒、日轮、永生之海、突破、契灵及**逢魔之时集结界面**自动检测并解除锁定状态。
+
+### 4. 资产与御魂工作台 + 稳定性加固
+- **本地 Web 工作台**：内置御魂筛选、强化草稿生成、式神池扫描与账户资产展示（`oas/tasks/Workbench`）。
+- **模拟器高可靠自愈**：支持 MuMu `nemu_ipc` 超时自动释放重连与 ADB 降级、ADB 掉线/换端口自动重连与 `serial` 换绑、可选 DeepSeek 视觉自愈诊断层（默认 `observe` 仅观察不点击）。
+
+---
+
+## 三、仓库目录结构
+
+| 路径 | 说明 |
+| --- | --- |
+| `oas/` | OAS 电脑端 Python 后端源码、任务模块、模板素材、PP-OCR 模型与回归测试脚本 |
+| `oas/config/ai_recovery.example.yaml` | AI 视觉自愈配置示例（不含任何真实密钥） |
+| `oasx/` | OASX Windows 桌面端 Flutter 完整源码（已剔除本地构建缓存与符号文件） |
+| `docs/` | 项目说明资源 |
+| `LICENSE` | GNU General Public License v3.0 |
+
+---
+
+## 四、快速上手与源码运行
+
+### 方式 A：使用 Release 成品客户端 + 本地 OAS 后端（推荐）
+1. 克隆本仓库或下载源码压缩包：
+   ```powershell
+   git clone https://github.com/Jacklove331-source/OnmyojiAutoScript-Desktop.git
+   # 国内推荐 GitCode 镜像：
+   # git clone https://gitcode.com/wrsndm1/OnmyojiAutoScript-Desktop.git
+   ```
+2. 在 `oas/` 目录准备 Python 3.10 环境并安装依赖：
+   ```powershell
+   cd oas
+   python -m pip install -r requirements.txt
+   ```
+3. 启动 OAS 后端服务（默认端口 `22288`）：
+   ```powershell
+   python server.py
+   ```
+4. 从 [GitHub Releases](https://github.com/Jacklove331-source/OnmyojiAutoScript-Desktop/releases) 或 [GitCode Releases](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Desktop/releases) 下载 `OASX-Desktop-Windows-v0.3.2.zip`，解压运行 `oasx.exe` 即可连接本地后端。
+5. 将模拟器（推荐 MuMu 12，分辨率 `1280×720` DPI `240`）的 ADB 端口填进配置即可开始挂机。
+
+### 方式 B：从源码编译 OASX Windows 客户端（`oasx/`）
+- 环境要求：Flutter SDK（Windows Desktop 已启用）、Visual Studio 2022（C++ 桌面开发组件）。
+```powershell
+cd oasx
+flutter pub get
+flutter build windows --release
+```
+编译产物位于 `oasx/build/windows/x64/runner/Release/`。
+
+### 运行离线回归自检（无需连接模拟器）
+```powershell
+cd oas
+python tasks/SoulEnhance/selftest_soul_enhance.py
+python module/lineup/selftest_auto_lineup.py
+python tasks/Chess/selftest.py --quick
+```
+
+---
+
+## 五、开源借鉴与出处致谢
+
+本项目基于并借鉴以下优秀开源项目构建，谨向各位原作者致谢：
+
+| 项目 | 仓库地址 | 说明 |
+| --- | --- | --- |
+| **OnmyojiAutoScript (OAS)** | https://github.com/runhey/OnmyojiAutoScript | 核心 Python 自动化任务引擎、页面图谱与调度框架上游 |
+| **OASX** | https://github.com/runhey/OASX | Flutter 桌面端框架、HTTP/WebSocket 协议与中文词条体系上游 |
+| **AzurLaneAutoScript (ALAS)** | https://github.com/LmeSzinc/AzurLaneAutoScript | 视觉匹配、设备控制抽象与状态机设计原始渊源 |
+| **PaddleOCR (PP-OCRv6_small)** | https://github.com/PaddlePaddle/PaddleOCR | 离线中文 OCR 识别模型来源 |
+| **ppocr-onnx / ONNX Runtime** | https://github.com/triwinds/ppocr-onnx | 轻量级本地 ONNX OCR 推理封装 |
+| **gurs** | https://github.com/2833844911/gurs | 贝塞尔曲线拟人化滑动轨迹算法 |
+
+---
+
+## 六、开源声明与免责说明
+
+- 本仓库遵循 **GPL-3.0** 协议完全免费开源，仅用于技术研究、自动化测试与个人学习交流。
+- 严禁将本项目用于任何商业售卖行为；若你在任意第三方渠道付费购买了本软件，请立即申请退款。
+- 本仓库已做完整隐私与密钥脱敏处理，不含任何个人账号配置、日志或 API 密钥。
+- 使用自动化工具可能存在一定账号风险，请使用者自行评估并承担相应后果。
