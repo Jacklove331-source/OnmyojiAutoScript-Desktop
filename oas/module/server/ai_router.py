@@ -290,8 +290,8 @@ def _read_unified_ai_config() -> dict:
         'code_repair_enabled': bool(cfg.code_repair.enabled),
         'base_url': str(cfg.api.base_url or 'https://api.deepseek.com'),
         'model': str(cfg.api.model or 'deepseek-flash'),
-        'code_repair_model': str(cfg.code_repair.model or 'deepseek-v4-pro'),
-        'lineup_model': str(ds.get('model') or 'deepseek-chat'),
+        'code_repair_model': str(cfg.code_repair.model or cfg.api.model or 'deepseek-flash'),
+        'lineup_model': str(ds.get('model') or 'deepseek-flash'),
         'has_api_key': bool(api_key),
         'api_key_masked': _mask_secret(api_key),
         'search_provider': search_provider,
@@ -417,7 +417,7 @@ def update_ai_config(body: AiConfigUpdate, response: Response):
     if body.lineup_model is not None and body.lineup_model.strip():
         ds['model'] = _validate_model_name(body.lineup_model, '阵容/御魂模型')
     else:
-        ds.setdefault('model', 'deepseek-chat')
+        ds.setdefault('model', 'deepseek-flash')
 
     if body.search_provider is not None:
         sp = str(body.search_provider).strip().lower()
@@ -446,7 +446,7 @@ def test_ai_config(body: AiConfigTestRequest, response: Response):
     ds = _read_deepseek_json()
 
     base_url = _validate_base_url(body.base_url or cfg.api.base_url or ds.get('base_url') or 'https://api.deepseek.com')
-    model = _validate_model_name(body.model or ds.get('model') or cfg.api.model or 'deepseek-chat', '测试模型')
+    model = _validate_model_name(body.model or ds.get('model') or cfg.api.model or 'deepseek-flash', '测试模型')
     api_key = str(body.api_key or '').strip() or cfg.api_key or str(ds.get('api_key') or '').strip()
     if not api_key:
         return {'ok': False, 'latency_ms': 0, 'model': model, 'message': '未填写 API Key，请先填写或保存后再测试'}

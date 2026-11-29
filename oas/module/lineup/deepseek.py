@@ -15,7 +15,7 @@ import time
 import urllib.request
 
 DEFAULT_BASE_URL = 'https://api.deepseek.com'
-DEFAULT_MODEL = 'deepseek-chat'
+DEFAULT_MODEL = 'deepseek-flash'
 CONFIG_PATH = 'config/deepseek.json'
 AI_RECOVERY_YAML = 'config/ai_recovery.yaml'
 
