@@ -6,7 +6,7 @@ import 'package:get/get.dart';
 import 'package:oasx/component/oas_panel.dart';
 import 'package:oasx/config/theme.dart';
 
-/// Read-only account-scoped summaries. Opening this view never invokes AI.
+/// Account-scoped AI repair dashboard + unified API configuration panel.
 class AiRecoveryView extends StatefulWidget {
   const AiRecoveryView(
       {super.key,
@@ -36,21 +36,53 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
   Timer? _poll;
   CancelToken? _cancel;
 
+  // ---- API & 模型配置状态 ----
+  bool _cfgLoading = false;
+  bool _cfgSaving = false;
+  bool _cfgTesting = false;
+  bool _cfgUnsupported = false;
+  bool _cfgExpanded = true;
+  bool _obscureApiKey = true;
+  bool _obscureSearchKey = true;
+
+  bool _cfgEnabled = false;
+  String _cfgMode = 'auto';
+  bool _cfgCodeRepairEnabled = true;
+  bool _hasApiKey = false;
+  String _apiKeyMasked = '';
+  String _searchProvider = '';
+  bool _hasSearchApiKey = false;
+  String _searchKeyMasked = '';
+
+  String? _cfgFeedback;
+  bool _cfgFeedbackOk = true;
+
+  final _baseUrlCtrl =
+      TextEditingController(text: 'https://api.deepseek.com');
+  final _apiKeyCtrl = TextEditingController();
+  final _modelCtrl = TextEditingController(text: 'deepseek-flash');
+  final _repairModelCtrl = TextEditingController(text: 'deepseek-v4-pro');
+  final _lineupModelCtrl = TextEditingController(text: 'deepseek-chat');
+  final _searchKeyCtrl = TextEditingController();
+
   @override
   void initState() {
     super.initState();
     _client = widget.client ??
         Dio(BaseOptions(
-            connectTimeout: const Duration(seconds: 3),
-            receiveTimeout: const Duration(seconds: 6)));
+            connectTimeout: const Duration(seconds: 4),
+            receiveTimeout: const Duration(seconds: 15)));
     _refresh();
+    if (!widget.compact) {
+      _loadConfig();
+    }
   }
 
   @override
   void didUpdateWidget(AiRecoveryView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.server == widget.server &&
-        oldWidget.config == widget.config) {
+    final serverChanged = oldWidget.server != widget.server;
+    if (!serverChanged && oldWidget.config == widget.config) {
       return;
     }
     _generation++;
@@ -61,7 +93,12 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
     _updated = null;
     _error = null;
     _refresh();
+    if (serverChanged && !widget.compact) {
+      _loadConfig();
+    }
   }
+
+  String get _serverBase => widget.server.replaceAll(RegExp(r'/+$'), '');
 
   Future<void> _refresh() async {
     if (!mounted || _loading) return;
@@ -71,8 +108,7 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
     _cancel = cancel;
     setState(() => _loading = true);
     try {
-      final server = widget.server.replaceAll(RegExp(r'/+$'), '');
-      final response = await _client.get<dynamic>('$server/ai/health',
+      final response = await _client.get<dynamic>('$_serverBase/ai/health',
           queryParameters: {'config': widget.config},
           options: Options(
               headers: {'Cache-Control': 'no-cache'},
@@ -80,7 +116,7 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
           cancelToken: cancel);
       if (!mounted || generation != _generation) return;
       if (response.statusCode == 404) {
-        setState(() => _error = '服务端尚未提供自愈状态，更新服务端后可查看');
+        setState(() => _error = '服务端尚未提供 AI 修复状态，更新服务端后可查看');
       } else {
         final data = response.data;
         if (data is! Map ||
@@ -98,17 +134,194 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
       if (mounted &&
           generation == _generation &&
           !CancelToken.isCancel(error)) {
-        setState(() => _error = '暂时无法读取自愈状态，正在重试');
+        setState(() => _error = '暂时无法读取 AI 修复状态，正在重试');
       }
     } catch (_) {
       if (mounted && generation == _generation) {
-        setState(() => _error = '自愈数据暂不可用，正在重试');
+        setState(() => _error = 'AI 修复数据暂不可用，正在重试');
       }
     } finally {
       if (mounted && generation == _generation) {
         setState(() => _loading = false);
         _poll = Timer(const Duration(seconds: 15), _refresh);
       }
+    }
+  }
+
+  void _applyConfigData(Map data) {
+    _cfgEnabled = data['enabled'] == true;
+    final mode = data['mode']?.toString() ?? 'auto';
+    _cfgMode = (mode == 'observe' || mode == 'auto') ? mode : 'auto';
+    _cfgCodeRepairEnabled = data['code_repair_enabled'] != false;
+    final baseUrl = data['base_url']?.toString().trim() ?? '';
+    if (baseUrl.isNotEmpty) _baseUrlCtrl.text = baseUrl;
+    final model = data['model']?.toString().trim() ?? '';
+    if (model.isNotEmpty) _modelCtrl.text = model;
+    final repairModel = data['code_repair_model']?.toString().trim() ?? '';
+    if (repairModel.isNotEmpty) _repairModelCtrl.text = repairModel;
+    final lineupModel = data['lineup_model']?.toString().trim() ?? '';
+    if (lineupModel.isNotEmpty) _lineupModelCtrl.text = lineupModel;
+    _hasApiKey = data['has_api_key'] == true;
+    _apiKeyMasked = data['api_key_masked']?.toString() ?? '';
+    final sp = data['search_provider']?.toString().trim() ?? '';
+    _searchProvider =
+        const {'', 'bocha', 'tavily', 'serper'}.contains(sp) ? sp : '';
+    _hasSearchApiKey = data['has_search_api_key'] == true;
+    _searchKeyMasked = data['search_api_key_masked']?.toString() ?? '';
+    // 未配置 Key 时强制展开，方便公开库首次使用直接配置
+    if (!_hasApiKey) {
+      _cfgExpanded = true;
+    }
+  }
+
+  Future<void> _loadConfig() async {
+    if (!mounted || _cfgLoading) return;
+    setState(() {
+      _cfgLoading = true;
+      _cfgUnsupported = false;
+    });
+    try {
+      final response = await _client.get<dynamic>(
+        '$_serverBase/ai/config',
+        options: Options(
+          headers: {'Cache-Control': 'no-cache'},
+          validateStatus: (code) => code == 200 || code == 404,
+        ),
+      );
+      if (!mounted) return;
+      if (response.statusCode == 404) {
+        setState(() => _cfgUnsupported = true);
+      } else if (response.data is Map) {
+        setState(() {
+          _applyConfigData(response.data as Map);
+          _cfgUnsupported = false;
+        });
+      }
+    } catch (_) {
+      // 网络暂不可用时保留表单默认态，不打断状态轮询
+    } finally {
+      if (mounted) setState(() => _cfgLoading = false);
+    }
+  }
+
+  Future<void> _saveConfig({bool clearApiKey = false, bool clearSearchKey = false}) async {
+    if (!mounted || _cfgSaving) return;
+    setState(() {
+      _cfgSaving = true;
+      _cfgFeedback = null;
+    });
+    try {
+      final payload = <String, dynamic>{
+        'enabled': _cfgEnabled,
+        'mode': _cfgMode,
+        'code_repair_enabled': _cfgCodeRepairEnabled,
+        'base_url': _baseUrlCtrl.text.trim(),
+        'model': _modelCtrl.text.trim(),
+        'code_repair_model': _repairModelCtrl.text.trim(),
+        'lineup_model': _lineupModelCtrl.text.trim(),
+        'search_provider': _searchProvider,
+        'clear_api_key': clearApiKey,
+        'clear_search_api_key': clearSearchKey,
+      };
+      final rawKey = _apiKeyCtrl.text.trim();
+      if (!clearApiKey && rawKey.isNotEmpty) {
+        payload['api_key'] = rawKey;
+      }
+      final rawSearchKey = _searchKeyCtrl.text.trim();
+      if (!clearSearchKey && rawSearchKey.isNotEmpty) {
+        payload['search_api_key'] = rawSearchKey;
+      }
+
+      final response = await _client.put<dynamic>(
+        '$_serverBase/ai/config',
+        data: payload,
+        options: Options(
+          headers: {'Cache-Control': 'no-cache'},
+          validateStatus: (code) => code != null && code < 500,
+        ),
+      );
+      if (!mounted) return;
+      if (response.statusCode == 200 && response.data is Map) {
+        setState(() {
+          _applyConfigData(response.data as Map);
+          _apiKeyCtrl.clear();
+          _searchKeyCtrl.clear();
+          _cfgFeedbackOk = true;
+          _cfgFeedback = clearApiKey
+              ? '已清除本地 API Key'
+              : '配置已保存并热生效（AI 修复 / 自动阵容 / 御魂分析共用）';
+        });
+        unawaited(_refresh());
+      } else {
+        final detail = response.data is Map
+            ? (response.data['detail']?.toString() ?? 'HTTP ${response.statusCode}')
+            : 'HTTP ${response.statusCode}';
+        setState(() {
+          _cfgFeedbackOk = false;
+          _cfgFeedback = '保存失败：$detail';
+        });
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _cfgFeedbackOk = false;
+        _cfgFeedback = '保存失败，请确认 OAS 服务端正在运行';
+      });
+    } finally {
+      if (mounted) setState(() => _cfgSaving = false);
+    }
+  }
+
+  Future<void> _testConnection() async {
+    if (!mounted || _cfgTesting) return;
+    setState(() {
+      _cfgTesting = true;
+      _cfgFeedback = null;
+    });
+    try {
+      final payload = <String, dynamic>{
+        'base_url': _baseUrlCtrl.text.trim(),
+        'model': _lineupModelCtrl.text.trim().isNotEmpty
+            ? _lineupModelCtrl.text.trim()
+            : _modelCtrl.text.trim(),
+      };
+      final rawKey = _apiKeyCtrl.text.trim();
+      if (rawKey.isNotEmpty) {
+        payload['api_key'] = rawKey;
+      }
+      final response = await _client.post<dynamic>(
+        '$_serverBase/ai/config/test',
+        data: payload,
+        options: Options(
+          headers: {'Cache-Control': 'no-cache'},
+          validateStatus: (code) => code != null && code < 500,
+        ),
+      );
+      if (!mounted) return;
+      if (response.statusCode == 200 && response.data is Map) {
+        final data = response.data as Map;
+        setState(() {
+          _cfgFeedbackOk = data['ok'] == true;
+          _cfgFeedback = data['message']?.toString() ??
+              (_cfgFeedbackOk ? '连接测试成功' : '连接测试失败');
+        });
+      } else {
+        final detail = response.data is Map
+            ? (response.data['detail']?.toString() ?? 'HTTP ${response.statusCode}')
+            : 'HTTP ${response.statusCode}';
+        setState(() {
+          _cfgFeedbackOk = false;
+          _cfgFeedback = '测试失败：$detail';
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _cfgFeedbackOk = false;
+        _cfgFeedback = '无法连接服务端进行 API 测试';
+      });
+    } finally {
+      if (mounted) setState(() => _cfgTesting = false);
     }
   }
 
@@ -121,18 +334,18 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
   String get _status {
     if (_error != null) return '状态未更新';
     if (_report == null) return '正在读取';
-    if (_report!['enabled'] != true) return '自愈未启用';
-    if (_report!['has_key'] != true) return '等待配置凭据';
-    return _report!['mode'] == 'auto' ? '自动恢复已启用' : '观察模式';
+    if (_report!['enabled'] != true) return 'AI 修复未启用';
+    if (_report!['has_key'] != true) return '等待配置 API 凭据';
+    return _report!['mode'] == 'auto' ? 'AI 自动修复已启用' : '观察模式';
   }
 
   String get _statusHint {
     if (_error != null) return _error!;
-    if (_report == null) return '正在读取当前账号的自愈记录';
-    if (_report!['enabled'] != true) return '当前账号不会由 AI 接管异常';
-    if (_report!['has_key'] != true) return '尚未具备模型调用条件';
+    if (_report == null) return '正在读取当前账号的 AI 修复记录';
+    if (_report!['enabled'] != true) return '当前账号不会由 AI 接管异常，可在下方开启';
+    if (_report!['has_key'] != true) return '尚未配置 API Key，请直接在下方「API 与模型配置」中填写';
     return _report!['mode'] == 'auto'
-        ? '异常触发后尝试恢复，完成后验证任务是否继续'
+        ? '异常触发后尝试自动修复，完成后验证任务是否继续'
         : '仅分析异常并记录建议，不自动操作游戏';
   }
 
@@ -149,6 +362,410 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
     return text
         .replaceAll('page_not_freshly_recognized', '未能重新识别当前页面')
         .replaceAll('no_observable_progress', '尚未确认任务继续推进');
+  }
+
+  InputDecoration _fieldDecoration(
+    OasTone tone, {
+    required String label,
+    String? hint,
+    Widget? suffixIcon,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      isDense: true,
+      filled: true,
+      fillColor: tone.surface,
+      labelStyle: TextStyle(color: tone.inkSoft, fontSize: 12),
+      hintStyle: TextStyle(color: tone.inkDim, fontSize: 12),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      suffixIcon: suffixIcon,
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(6),
+        borderSide: BorderSide(color: tone.line),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(6),
+        borderSide: BorderSide(color: tone.gold, width: 1.4),
+      ),
+    );
+  }
+
+  Widget _apiConfigPanel(OasTone tone) {
+    return OasPanel(
+      title: 'API 与模型配置',
+      icon: Icons.vpn_key_outlined,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_hasApiKey)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: tone.jade.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: tone.jade.withOpacity(0.4)),
+              ),
+              child: Text(
+                _apiKeyMasked.isNotEmpty ? '已配置 $_apiKeyMasked' : '凭据已就绪',
+                style: TextStyle(fontSize: 11, color: tone.jade),
+              ),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: tone.vermilion.withOpacity(0.10),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: tone.vermilion.withOpacity(0.35)),
+              ),
+              child: Text(
+                '未配置 Key',
+                style: TextStyle(fontSize: 11, color: tone.vermilion),
+              ),
+            ),
+          const SizedBox(width: 8),
+          TextButton.icon(
+            onPressed: () => setState(() => _cfgExpanded = !_cfgExpanded),
+            icon: Icon(
+              _cfgExpanded ? Icons.expand_less : Icons.expand_more,
+              size: 18,
+            ),
+            label: Text(_cfgExpanded ? '收起' : '展开配置'),
+          ),
+        ],
+      ),
+      child: _cfgUnsupported
+          ? Text(
+              '当前 OAS 服务端尚未开启 /ai/config 在线配置接口，请更新服务端后再试。',
+              style: TextStyle(color: tone.inkSoft, fontSize: 12),
+            )
+          : !_cfgExpanded
+              ? Text(
+                  '当前接口：${_baseUrlCtrl.text} · 修复模型：${_modelCtrl.text} · 阵容/御魂模型：${_lineupModelCtrl.text}',
+                  style: TextStyle(color: tone.inkSoft, fontSize: 12),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '在此填写自己的 DeepSeek 或任意 OpenAI 兼容 API（密钥仅保存在本机 config/ai_recovery.key 与 config/deepseek.json，不会随公开仓库上传）。AI 修复、自动阵容与御魂智能分析共用此凭据。',
+                      style: TextStyle(color: tone.inkDim, fontSize: 12),
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 20,
+                      runSpacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Switch(
+                              value: _cfgEnabled,
+                              activeColor: tone.vermilion,
+                              onChanged: (v) => setState(() => _cfgEnabled = v),
+                            ),
+                            Text('启用 AI 修复',
+                                style:
+                                    TextStyle(color: tone.ink, fontSize: 13)),
+                          ],
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('运行模式：',
+                                style: TextStyle(
+                                    color: tone.inkSoft, fontSize: 13)),
+                            const SizedBox(width: 6),
+                            DropdownButton<String>(
+                              value: _cfgMode,
+                              isDense: true,
+                              underline:
+                                  Container(height: 1, color: tone.line),
+                              items: const [
+                                DropdownMenuItem(
+                                    value: 'auto', child: Text('自动修复 (auto)')),
+                                DropdownMenuItem(
+                                    value: 'observe',
+                                    child: Text('仅观察建议 (observe)')),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) setState(() => _cfgMode = v);
+                              },
+                            ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Switch(
+                              value: _cfgCodeRepairEnabled,
+                              activeColor: tone.vermilion,
+                              onChanged: (v) =>
+                                  setState(() => _cfgCodeRepairEnabled = v),
+                            ),
+                            Text('启用代码自动维修',
+                                style:
+                                    TextStyle(color: tone.ink, fontSize: 13)),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    LayoutBuilder(builder: (context, constraints) {
+                      final wide = constraints.maxWidth >= 640;
+                      final urlField = TextField(
+                        controller: _baseUrlCtrl,
+                        style: TextStyle(color: tone.ink, fontSize: 13),
+                        decoration: _fieldDecoration(
+                          tone,
+                          label: 'API 接口地址 (Base URL)',
+                          hint: 'https://api.deepseek.com',
+                        ),
+                      );
+                      final keyField = TextField(
+                        controller: _apiKeyCtrl,
+                        obscureText: _obscureApiKey,
+                        style: TextStyle(color: tone.ink, fontSize: 13),
+                        decoration: _fieldDecoration(
+                          tone,
+                          label: 'API Key',
+                          hint: _hasApiKey
+                              ? '已配置 ($_apiKeyMasked)，留空则保持原密钥不变'
+                              : '请输入 sk-... 密钥',
+                          suffixIcon: IconButton(
+                            tooltip: _obscureApiKey ? '显示密钥' : '隐藏密钥',
+                            icon: Icon(
+                              _obscureApiKey
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              size: 18,
+                              color: tone.inkDim,
+                            ),
+                            onPressed: () => setState(
+                                () => _obscureApiKey = !_obscureApiKey),
+                          ),
+                        ),
+                      );
+                      if (!wide) {
+                        return Column(children: [
+                          urlField,
+                          const SizedBox(height: 10),
+                          keyField,
+                        ]);
+                      }
+                      return Row(children: [
+                        Expanded(child: urlField),
+                        const SizedBox(width: 12),
+                        Expanded(child: keyField),
+                      ]);
+                    }),
+                    const SizedBox(height: 12),
+                    LayoutBuilder(builder: (context, constraints) {
+                      final wide = constraints.maxWidth >= 640;
+                      final m1 = TextField(
+                        controller: _modelCtrl,
+                        style: TextStyle(color: tone.ink, fontSize: 13),
+                        decoration: _fieldDecoration(
+                          tone,
+                          label: '视觉 / 修复模型',
+                          hint: 'deepseek-flash 或 deepseek-chat',
+                        ),
+                      );
+                      final m2 = TextField(
+                        controller: _repairModelCtrl,
+                        style: TextStyle(color: tone.ink, fontSize: 13),
+                        decoration: _fieldDecoration(
+                          tone,
+                          label: '代码维修模型',
+                          hint: 'deepseek-v4-pro 或 deepseek-reasoner',
+                        ),
+                      );
+                      final m3 = TextField(
+                        controller: _lineupModelCtrl,
+                        style: TextStyle(color: tone.ink, fontSize: 13),
+                        decoration: _fieldDecoration(
+                          tone,
+                          label: '自动阵容 / 御魂分析模型',
+                          hint: 'deepseek-chat',
+                        ),
+                      );
+                      if (!wide) {
+                        return Column(children: [
+                          m1,
+                          const SizedBox(height: 10),
+                          m2,
+                          const SizedBox(height: 10),
+                          m3,
+                        ]);
+                      }
+                      return Row(children: [
+                        Expanded(child: m1),
+                        const SizedBox(width: 12),
+                        Expanded(child: m2),
+                        const SizedBox(width: 12),
+                        Expanded(child: m3),
+                      ]);
+                    }),
+                    const SizedBox(height: 12),
+                    LayoutBuilder(builder: (context, constraints) {
+                      final wide = constraints.maxWidth >= 640;
+                      final searchDrop = DropdownButtonFormField<String>(
+                        value: _searchProvider,
+                        isDense: true,
+                        decoration: _fieldDecoration(
+                          tone,
+                          label: '联网攻略搜索增强（可选）',
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                              value: '', child: Text('默认内置（B站+公开源，免 Key）')),
+                          DropdownMenuItem(
+                              value: 'bocha', child: Text('博查搜索 (Bocha API)')),
+                          DropdownMenuItem(
+                              value: 'tavily', child: Text('Tavily Search API')),
+                          DropdownMenuItem(
+                              value: 'serper', child: Text('Serper Google API')),
+                        ],
+                        onChanged: (v) =>
+                            setState(() => _searchProvider = v ?? ''),
+                      );
+                      final searchKeyField = TextField(
+                        controller: _searchKeyCtrl,
+                        enabled: _searchProvider.isNotEmpty,
+                        obscureText: _obscureSearchKey,
+                        style: TextStyle(color: tone.ink, fontSize: 13),
+                        decoration: _fieldDecoration(
+                          tone,
+                          label: '搜索 API Key（选默认时无需填写）',
+                          hint: _hasSearchApiKey
+                              ? '已配置 ($_searchKeyMasked)，留空保持不变'
+                              : '可选填写对应搜索服务的 Key',
+                          suffixIcon: _searchProvider.isEmpty
+                              ? null
+                              : IconButton(
+                                  icon: Icon(
+                                    _obscureSearchKey
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
+                                    size: 18,
+                                    color: tone.inkDim,
+                                  ),
+                                  onPressed: () => setState(() =>
+                                      _obscureSearchKey = !_obscureSearchKey),
+                                ),
+                        ),
+                      );
+                      if (!wide) {
+                        return Column(children: [
+                          searchDrop,
+                          const SizedBox(height: 10),
+                          searchKeyField,
+                        ]);
+                      }
+                      return Row(children: [
+                        Expanded(child: searchDrop),
+                        const SizedBox(width: 12),
+                        Expanded(child: searchKeyField),
+                      ]);
+                    }),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: _cfgSaving ? null : () => _saveConfig(),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: tone.vermilion,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 18, vertical: 11),
+                          ),
+                          icon: _cfgSaving
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: Colors.white))
+                              : const Icon(Icons.save_outlined, size: 17),
+                          label: Text(_cfgSaving ? '保存中...' : '保存配置'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _cfgTesting ? null : _testConnection,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: tone.ink,
+                            side: BorderSide(color: tone.gold),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 11),
+                          ),
+                          icon: _cfgTesting
+                              ? SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: tone.gold))
+                              : Icon(Icons.network_check_outlined,
+                                  size: 17, color: tone.gold),
+                          label: Text(_cfgTesting ? '测试中...' : '测试连接'),
+                        ),
+                        if (_hasApiKey)
+                          TextButton.icon(
+                            onPressed: _cfgSaving
+                                ? null
+                                : () => _saveConfig(clearApiKey: true),
+                            style: TextButton.styleFrom(
+                                foregroundColor: tone.inkDim),
+                            icon: const Icon(Icons.delete_outline, size: 16),
+                            label: const Text('清除密钥'),
+                          ),
+                      ],
+                    ),
+                    if (_cfgFeedback != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: (_cfgFeedbackOk ? tone.jade : tone.vermilion)
+                              .withOpacity(0.08),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                              color:
+                                  (_cfgFeedbackOk ? tone.jade : tone.vermilion)
+                                      .withOpacity(0.35)),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              _cfgFeedbackOk
+                                  ? Icons.check_circle_outline
+                                  : Icons.error_outline,
+                              size: 16,
+                              color:
+                                  _cfgFeedbackOk ? tone.jade : tone.vermilion,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _cfgFeedback!,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: _cfgFeedbackOk
+                                      ? tone.jade
+                                      : tone.vermilion,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+    );
   }
 
   @override
@@ -193,12 +810,11 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
               style: OutlinedButton.styleFrom(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
-              icon: Icon(Icons.health_and_safety_outlined,
-                  size: 21, color: color),
+              icon: Icon(Icons.build_circle_outlined, size: 21, color: color),
               label: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('AI 自愈 · $_status',
+                    Text('AI 修复 · $_status',
                         style: TextStyle(fontSize: 12, color: tone.ink)),
                     if (report != null)
                       Text(
@@ -210,13 +826,15 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       OasPanel(
-          title: '自愈状态',
-          icon: Icons.health_and_safety_outlined,
+          title: 'AI 修复状态',
+          icon: Icons.build_circle_outlined,
           trailing: TextButton.icon(
               onPressed: _loading ? null : _refresh,
               icon: const Icon(Icons.refresh, size: 17),
               label: Text(_loading ? '读取中' : '刷新状态')),
           child: status),
+      const SizedBox(height: 14),
+      _apiConfigPanel(tone),
       if (report != null) ...[
         const SizedBox(height: 14),
         LayoutBuilder(builder: (context, constraints) {
@@ -389,6 +1007,12 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
     _generation++;
     _poll?.cancel();
     _cancel?.cancel();
+    _baseUrlCtrl.dispose();
+    _apiKeyCtrl.dispose();
+    _modelCtrl.dispose();
+    _repairModelCtrl.dispose();
+    _lineupModelCtrl.dispose();
+    _searchKeyCtrl.dispose();
     if (widget.client == null) _client.close(force: true);
     super.dispose();
   }

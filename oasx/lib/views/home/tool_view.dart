@@ -99,8 +99,12 @@ class NotifyTestState extends State<NotifyTest> {
   Widget _send() {
     return MaterialButton(
       color: Theme.of(context).canvasColor,
-      onPressed: () {
-        ApiClient().notifyTest(testConfig, testTitle, testContent);
+      onPressed: () async {
+        final sent =
+            await ApiClient().notifyTest(testConfig, testTitle, testContent);
+        Get.snackbar(
+            sent ? I18n.notify_test_success.tr : I18n.notify_test_failed.tr,
+            '');
       },
       child: Text(I18n.notify_test_send.tr),
     ).constrained(width: 300);

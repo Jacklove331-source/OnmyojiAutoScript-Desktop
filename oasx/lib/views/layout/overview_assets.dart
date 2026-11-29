@@ -141,7 +141,7 @@ class _OverviewAssetsState extends State<OverviewAssets> {
       final bool changed = sig != _lastSig;
       _lastSig = sig;
       if (changed || !silent || _logTick % 6 == 1) {
-        print('[assets-ui]${changed ? '[change]' : ''} tick=$_logTick cfg=${widget.config} '
+        debugPrint('[assets-ui]${changed ? '[change]' : ''} tick=$_logTick cfg=${widget.config} '
             'status=$_status complete=${state['complete']} '
             'jade=${_items['jade']?['value']}/${_items['jade']?['precision']} '
             'coin=${_items['coin']?['value']}/${_items['coin']?['precision']} '
@@ -356,7 +356,7 @@ class _OverviewAssetsState extends State<OverviewAssets> {
                   style: TextStyle(fontSize: 11.5, color: t.inkSoft)),
             if (_lastError.isNotEmpty)
               Text('失败原因：$_lastError',
-                  style: TextStyle(fontSize: 11.5, color: Colors.orangeAccent)),
+                  style: const TextStyle(fontSize: 11.5, color: Colors.orangeAccent)),
           ]),
           const SizedBox(height: 8),
           Wrap(

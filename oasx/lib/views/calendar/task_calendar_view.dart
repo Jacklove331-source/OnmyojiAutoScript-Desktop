@@ -95,8 +95,9 @@ class _TaskCalendarViewState extends State<TaskCalendarView> {
         setState(() => _error = '日程同步暂不可用，正在重试；已有勾选为上次同步记录');
       }
     } catch (_) {
-      if (mounted && generation == _generation)
+      if (mounted && generation == _generation) {
         setState(() => _error = '日程数据暂不可用，正在重试');
+      }
     } finally {
       if (mounted && generation == _generation) {
         setState(() => _loading = false);
@@ -343,23 +344,27 @@ class _TaskCalendarViewState extends State<TaskCalendarView> {
 
   Widget _cell(Map? cell, String day, String today) {
     final tone = OasTone.of(context);
-    if (cell?['done'] == true)
+    if (cell?['done'] == true) {
       return Tooltip(
           message:
               'OAS成功完成\n${cell?['finished_at']}\n${cell?['source'] == 'log' ? '历史日志核验' : '实时完成回执'}',
           child: Icon(Icons.check_box_rounded,
               key: ValueKey('completed-$day'), color: tone.jade, size: 24));
+    }
     final state = cell?['last_state'];
-    if (state == 'failed' || state == 'deferred' || state == 'cancelled')
+    if (state == 'failed' || state == 'deferred' || state == 'cancelled') {
       return Tooltip(
           message: state == 'failed' ? '最近执行未成功，未勾选' : '已延期或中断，未勾选',
           child: Icon(Icons.pending_outlined, color: tone.vermilion, size: 21));
-    if (state == 'running' || state == 'unconfirmed')
+    }
+    if (state == 'running' || state == 'unconfirmed') {
       return Tooltip(
           message: '尚无明确成功回执，未勾选',
           child: Icon(Icons.hourglass_empty, color: tone.gold, size: 20));
-    if (day.compareTo(today) > 0)
+    }
+    if (day.compareTo(today) > 0) {
       return Text('—', style: TextStyle(color: tone.inkSoft));
+    }
     return Icon(Icons.check_box_outline_blank,
         color: tone.inkSoft.withOpacity(.45), size: 22);
   }

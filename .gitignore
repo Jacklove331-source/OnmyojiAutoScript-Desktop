@@ -31,3 +31,12 @@ oasx/.flutter-plugins-dependencies
 .idea/
 .vscode/
 Thumbs.db
+
+# 本地备份与私有诊断配置
+*.bak_*
+*.before_*
+**/diag_private.json
+**/ai_recovery.key
+**/deepseek.json
+**/meta_cache.json
+**/soul_enhance_profile.json

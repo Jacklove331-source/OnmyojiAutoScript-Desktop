@@ -2,15 +2,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:get_storage/get_storage.dart';
+import 'package:oasx/core/store/app_storage.dart';
 import 'package:oasx/model/const/storage_key.dart';
 
 import 'package:oasx/config/translation/i18n.dart';
 import 'package:path_provider/path_provider.dart';
 
 class LocaleService extends GetxService with DynamicMessages {
-  final _storage = GetStorage();
+  final _storage = AppStorage.instance;
   final language = 'zh-CN'.obs;
+  Future<void>? _ready;
+  Future<void> get ready => _ready ??= _initialize();
 
   final fallbackLocale = const Locale('zh', 'CN');
 
@@ -18,10 +20,15 @@ class LocaleService extends GetxService with DynamicMessages {
 
   @override
   void onInit() {
-    loadMessage();
+    ready.catchError(
+        (Object error) => printError(info: 'Locale initialization: $error'));
+    super.onInit();
+  }
+
+  Future<void> _initialize() async {
+    await loadMessage();
     language.value = _storage.read(StorageKey.language.name) ?? 'zh-CN';
     _updateLocale(language.value);
-    super.onInit();
   }
 
   void switchLanguage(String lang) {
@@ -60,7 +67,8 @@ mixin DynamicMessages {
     try {
       Directory appDocDir = await getApplicationCacheDirectory();
       // final json = await rootBundle.loadString('assets/i18n/$lang.json');
-      String filePath = '${appDocDir.path}/i18n/$lang.json';
+      String filePath =
+          '${appDocDir.path}${AppStorage.cacheSuffix}/i18n/$lang.json';
       File file = File(filePath);
       String json = await file.readAsString();
       final dataMap = jsonDecode(json) as Map<String, dynamic>;
@@ -85,7 +93,7 @@ mixin DynamicMessages {
       JsonEncoder encoder = const JsonEncoder.withIndent('  ');
       String jsonString = encoder.convert(data);
       Directory appDocDir = await getApplicationCacheDirectory();
-      String i18nDirPath = '${appDocDir.path}/i18n';
+      String i18nDirPath = '${appDocDir.path}${AppStorage.cacheSuffix}/i18n';
       Directory i18nDir = Directory(i18nDirPath);
       if (!i18nDir.existsSync()) {
         i18nDir.createSync(recursive: true);

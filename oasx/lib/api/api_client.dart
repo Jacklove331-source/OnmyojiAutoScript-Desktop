@@ -1,97 +1,126 @@
-import 'package:flutter_nb_net/flutter_net.dart';
-import 'package:get/get.dart';
-import 'package:dio_cache_interceptor/dio_cache_interceptor.dart';
-import 'package:dio_cache_interceptor_file_store/dio_cache_interceptor_file_store.dart';
-import 'package:oasx/api/api_interceptor.dart';
-
-import 'package:oasx/component/dio_http_cache/dio_http_cache.dart';
-import 'package:oasx/config/translation/i18n.dart';
-import 'package:oasx/config/translation/i18n_content.dart';
-import 'package:oasx/utils/check_version.dart';
+import 'dart:async';
+import 'package:oasx/core/network/http_client.dart';
+import 'package:oasx/core/network/server_profile.dart';
 import 'package:oasx/config/constants.dart';
-import 'package:oasx/controller/settings.dart';
+import './github_version_model.dart';
 import './home_model.dart';
 import './update_info_model.dart';
-
-/// common result
-class ApiResult<T> {
-  final T? data;
-  final String? error;
-  final int? code;
-
-  bool get isSuccess => data != null;
-
-  ApiResult.success(this.data)
-      : error = null,
-        code = null;
-
-  ApiResult.failure(this.error, [this.code]) : data = null;
-}
+export 'package:oasx/core/network/http_client.dart' show ApiResult;
 
 class ApiClient {
   // 单例
   static final ApiClient _instance = ApiClient._internal();
   factory ApiClient() => _instance;
-  ApiClient._internal() {
-    NetOptions.instance
-        .setConnectTimeout(const Duration(seconds: 3))
-        .enableLogger(false)
-        .addInterceptor(DioCacheInterceptor(
-            options: CacheOptions(
-          store:
-              FileCacheStore(Get.find<SettingsController>().temporaryDirectory),
-          policy: CachePolicy.request,
-          hitCacheOnErrorExcept: [401, 403],
-          maxStale: const Duration(days: 7),
-          priority: CachePriority.normal,
-          cipher: null,
-          keyBuilder: CacheOptions.defaultCacheKeyBuilder,
-          allowPostMethod: false,
-        )))
-        .addInterceptor(ApiInterceptor())
-        .create();
-  }
+  ApiClient._internal() : _http = OasHttpClient();
+  final OasHttpClient _http;
+  String get address => _http.profile.address;
+  ServerProfile get profile => _http.profile;
+  Stream<ApiFailure> get failures => _http.failures;
+  void setAddress(String value) => setProfile(ServerProfile.manual(value));
+  void setProfile(ServerProfile value) => _http.selectProfile(value);
 
-  // http://$address 地址的前缀开头
-  String address = '127.0.0.1:22288';
+  Future<Result<T>> get<T>(String path,
+          {Map<String, dynamic>? queryParameters,
+          Options? options,
+          BaseNetModel? decodeType,
+          CancelToken? cancelToken}) =>
+      _http.request<T>('GET', path,
+          queryParameters: queryParameters,
+          options: options,
+          decodeType: decodeType,
+          cancelToken: cancelToken);
+  Future<Result<T>> post<T>(String path,
+          {Map<String, dynamic>? queryParameters,
+          Object? data,
+          Options? options,
+          CancelToken? cancelToken}) =>
+      _http.request<T>('POST', path,
+          queryParameters: queryParameters,
+          data: data,
+          options: options,
+          cancelToken: cancelToken);
+  Future<Result<T>> put<T>(String path,
+          {Map<String, dynamic>? queryParameters,
+          Object? data,
+          Options? options,
+          CancelToken? cancelToken}) =>
+      _http.request<T>('PUT', path,
+          queryParameters: queryParameters,
+          data: data,
+          options: options,
+          cancelToken: cancelToken);
+  Future<Result<T>> delete<T>(String path,
+          {Map<String, dynamic>? queryParameters,
+          Options? options,
+          CancelToken? cancelToken}) =>
+      _http.request<T>('DELETE', path,
+          queryParameters: queryParameters,
+          options: options,
+          cancelToken: cancelToken);
 
-  void setAddress(String address) {
-    this.address = address;
-    NetOptions.instance.dio.options.baseUrl = address;
-  }
-
-  /// common request method
   Future<ApiResult<T>> request<T>(Future<Result<T>> Function() apiFn) async {
     try {
-      final res = await apiFn();
-      return res.when(
-        success: (data) => ApiResult.success(data),
-        failure: (msg, code) {
-          printError(info: '${I18n.network_error_code}: $msg | $code'.tr);
-          switch (code) {
-            case 403:
-              break;
-            case 404:
-              showNetErrCodeSnackBar(I18n.network_not_found.tr, code);
-              break;
-            default:
-              showNetErrCodeSnackBar(msg, code);
-              break;
-          }
-          return ApiResult.failure(msg, code);
-        },
-      );
-    } catch (e) {
-      printError(info: '${I18n.network_error.tr}: $e');
-      showNetErrSnackBar();
-      return ApiResult.failure(e.toString());
+      final result = await apiFn();
+      return result.when(
+          success: (data) => ApiResult.success(data),
+          failure: (message, code) => ApiResult.failure(message, code));
+    } on Object {
+      return ApiResult.failure('请求未能完成');
     }
   }
 
-// ----------------------------------   服务端地址测试   ----------------------------------
   Future<bool> testAddress() async {
     final res = await request(() => get('/test'));
     return res.isSuccess && res.data == 'success';
+  }
+
+  Future<Map<String, dynamic>?> getSystemHealth() async {
+    final res = await request(() => get('/api/v2/system/health'));
+    return res.isSuccess && res.data is Map
+        ? Map<String, dynamic>.from(res.data as Map)
+        : null;
+  }
+
+  Future<List<Map<String, dynamic>>> getTelemetrySummary(
+      {String? instance, double since = 0}) async {
+    final res = await request(() => get(
+          '/api/v2/telemetry/summary',
+          queryParameters: {
+            if (instance != null) 'instance': instance,
+            'since': since,
+          },
+        ));
+    if (!res.isSuccess || res.data is! Map) return const [];
+    final items = (res.data as Map)['items'] as List? ?? const [];
+    return items
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  Future<List<Map<String, dynamic>>> getDiagnosticsRecent(
+      {String? instance, int limit = 30}) async {
+    final res = await request(() => get(
+          '/api/v2/diagnostics/recent',
+          queryParameters: {
+            if (instance != null) 'instance': instance,
+            'limit': limit,
+          },
+        ));
+    if (!res.isSuccess || res.data is! Map) return const [];
+    final items = (res.data as Map)['items'] as List? ?? const [];
+    return items
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  Future<Map<String, dynamic>?> getConfigV2Status(String name) async {
+    final res = await request(
+        () => get('/api/v2/config/${Uri.encodeComponent(name)}/status'));
+    return res.isSuccess && res.data is Map
+        ? Map<String, dynamic>.from(res.data as Map)
+        : null;
   }
 
   Future<bool> killServer() async {
@@ -101,20 +130,13 @@ class ApiClient {
 
 // ----------------------------------   杂接口  --------------------------------------------
   Future<bool> notifyTest(String setting, String title, String content) async {
-    final res = await request(() => post(
-          '/home/notify_test',
-          queryParameters: {
-            'setting': setting,
-            'title': title,
-            'content': content
-          },
-        ));
-    if (res.isSuccess && res.data == true) {
-      Get.snackbar(I18n.notify_test_success.tr, '');
-      return true;
-    }
-    Get.snackbar(I18n.notify_test_failed.tr, res.data.toString());
-    return false;
+    final result = await request(() => post('/home/notify_test',
+            queryParameters: {
+              'setting': setting,
+              'title': title,
+              'content': content
+            }));
+    return result.isSuccess && result.data == true;
   }
 
   Future<GithubVersionModel> getGithubVersion() async {
@@ -145,18 +167,14 @@ class ApiClient {
   }
 
   Future<String?> getExecuteUpdate() async {
-    final res = await request(() => get('/home/execute_update'));
-    if (res.isSuccess) {
-      showDialog('Update', res.data.toString());
-      return res.data;
-    }
-    return res.data;
+    final result = await request(() => get('/home/execute_update'));
+    return result.isSuccess ? result.data?.toString() : null;
   }
 
-  Future<bool> putChineseTranslate() async {
+  Future<bool> putChineseTranslate(Map<String, String> translations) async {
     final res = await request(() => put(
           '/home/chinese_translate',
-          data: Messages().all_cn_translate,
+          data: translations,
         ));
     return res.isSuccess && res.data == true;
   }
@@ -253,18 +271,4 @@ class ApiClient {
   }
 
 // ---------------------------------   Snackbar --------------------------------
-  void showDialog(String title, String content) {
-    Get.snackbar(title, content);
-  }
-
-  void showNetErrSnackBar() {
-    Get.snackbar(I18n.network_error.tr, I18n.network_connect_timeout.tr,
-        duration: const Duration(seconds: 2));
-  }
-
-  void showNetErrCodeSnackBar(String msg, int code) {
-    Get.snackbar(
-        I18n.network_error.tr, '${I18n.network_error_code.tr}: $code | $msg',
-        duration: const Duration(seconds: 2));
-  }
 }

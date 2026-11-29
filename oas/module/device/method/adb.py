@@ -145,14 +145,12 @@ class Adb(Connection):
     def screenshot_adb_nc(self):
         return load_screencap(self.adb_shell_nc(['screencap']))
 
-    @retry
     def click_adb(self, x, y):
         start = time.time()
         self.adb_shell(['input', 'tap', x, y])
         if time.time() - start <= 0.05:
             self.sleep(0.05)
 
-    @retry
     def swipe_adb(self, p1, p2, duration=0.1):
         # 桌面客户端模式没有 adb 设备，滑动改走窗口消息路径（不影响模拟器流程）
         if getattr(self, 'is_desktop', False):

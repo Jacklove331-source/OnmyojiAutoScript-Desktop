@@ -22,7 +22,7 @@ class NavCtrl extends GetxController {
 
   @override
   Future<void> onInit() async {
-    await ApiClient().putChineseTranslate();
+    await ApiClient().putChineseTranslate(Messages().allCnTranslate);
     final additionalTranslate = await ApiClient().getAdditionalTranslate();
     if (additionalTranslate.isNotEmpty) {
       Get.find<LocaleService>().saveAdditionalTranslate(additionalTranslate);

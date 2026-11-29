@@ -10,9 +10,67 @@ from module.device.method.adb import Adb
 from module.device.method.scrcpy import Scrcpy
 from module.device.method.windows import Window
 from module.logger import logger
+from module.device.transports.input import InputTransport, InputUnavailable
+from module.runtime.cancel_token import checkpoint
 
 
 class Control(Minitouch, Adb, Scrcpy, Window):
+    @cached_property
+    def input_transport(self):
+        def minitouch_preflight():
+            from module.device.method.minitouch import MinitouchNotInstalledError, MinitouchOccupiedError
+            try:
+                _ = self.minitouch_builder  # handshake only, before the touch builder is populated
+                import select
+                import socket
+                client = self.__dict__.get('_minitouch_client')
+                if client is not None:
+                    if client.fileno() < 0 or client.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR):
+                        raise InputUnavailable('Minitouch socket is closed')
+                    if select.select([client], [], [], 0)[0] and not client.recv(1, socket.MSG_PEEK):
+                        raise InputUnavailable('Minitouch peer disconnected before dispatch')
+                ws = self.__dict__.get('_minitouch_ws')
+                if ws is not None and ws.closed:
+                    raise InputUnavailable('Minitouch websocket is closed')
+            except (MinitouchNotInstalledError, MinitouchOccupiedError, OSError) as exc:
+                raise InputUnavailable(str(exc)) from exc
+
+        def nemu_preflight():
+            if not self.nemu_ipc_available():
+                raise InputUnavailable('Nemu IPC is not supported by this instance')
+
+        channels = {
+            name: {'click': self.click_methods.get(name), 'long_click': self.long_click_methods.get(name)}
+            for name in self.click_methods.keys() | self.long_click_methods.keys()
+        }
+        channels['minitouch']['preflight'] = minitouch_preflight
+        channels['minitouch']['swipe'] = lambda p1, p2, duration: self.swipe_minitouch(p1, p2)
+        channels['minitouch']['drag'] = lambda p1, p2, options: self.drag_minitouch(
+            p1, p2, point_random=options['point_random'])
+        channels['ADB']['swipe'] = lambda p1, p2, duration: self.swipe_adb(p1, p2, duration=duration * 2.5)
+        channels['ADB']['drag'] = lambda p1, p2, options: self.swipe_adb(
+            p1, p2, duration=ensure_time(options['swipe_duration'] * 2))
+        channels['uiautomator2']['swipe'] = lambda p1, p2, duration: self.swipe_uiautomator2(
+            p1, p2, duration=duration)
+        channels['uiautomator2']['drag'] = lambda p1, p2, options: self.drag_uiautomator2(p1, p2, **options)
+        channels['scrcpy']['swipe'] = lambda p1, p2, duration: self.swipe_scrcpy(p1, p2)
+        channels['scrcpy']['drag'] = lambda p1, p2, options: self.drag_scrcpy(
+            p1, p2, point_random=options['point_random'])
+        if IS_WINDOWS:
+            channels['window_message']['swipe'] = lambda p1, p2, duration: self.swipe_window_message(p1, p2)
+            channels['window_message']['drag'] = lambda p1, p2, options: self.swipe_window_message(p1, p2)
+        if hasattr(self, 'click_nemu_ipc'):
+            channels['nemu_ipc'] = {'click': self.click_nemu_ipc,
+                                    'long_click': self.long_click_nemu_ipc,
+                                    'preflight': nemu_preflight}
+            channels['nemu_ipc']['swipe'] = lambda p1, p2, duration: self.swipe_nemu_ipc(p1, p2)
+            channels['nemu_ipc']['drag'] = lambda p1, p2, options: self.drag_nemu_ipc(
+                p1, p2, point_random=options['point_random'])
+        # A desktop window must never fall through to a different emulator's ADB input.
+        if getattr(self, 'is_desktop', False):
+            channels = {'window_message': channels['window_message']}
+        return InputTransport(channels, notify=logger.warning)
+
     def handle_control_check(self, button):
         # Will be Overridden in Device
         pass
@@ -80,11 +138,10 @@ class Control(Minitouch, Adb, Scrcpy, Window):
         logger.info(
             'Click %s @ %s' % (point2str(x, y), control_name)
         )
-        method = self.click_methods.get(
-            self.config.script.device.control_method,
-            self.click_adb
-        )
-        method(x, y)
+        checkpoint()
+        preferred = 'window_message' if getattr(self, 'is_desktop', False) else str(getattr(self.config.script.device.control_method, 'value',
+                                self.config.script.device.control_method))
+        self.input_transport.execute(preferred, 'click', x, y)
 
 
     def multi_click(self, button, n, interval=(0.1, 0.2)):
@@ -150,12 +207,14 @@ class Control(Minitouch, Adb, Scrcpy, Window):
         logger.info(
             'Click %s @ %s %s' % (point2str(x, y), control_name, duration)
         )
-        method = self.long_click_methods.get(
-            self.config.script.device.control_method,
-            self.long_click_adb)
-        method(x, y, duration)
+        checkpoint()
+        preferred = 'window_message' if getattr(self, 'is_desktop', False) else str(getattr(self.config.script.device.control_method, 'value',
+                                self.config.script.device.control_method))
+        self.input_transport.execute(preferred, 'long_click', x, y, duration)
 
-    def swipe(self, p1, p2, duration=(0.1, 0.2), control_name='SWIPE', distance_check=True):
+    def swipe(self, p1, p2, duration=(0.1, 0.2), control_name='SWIPE', distance_check=True, name=None):
+        if name is not None:
+            control_name = name
         self.handle_control_check(control_name)
         p1, p2 = ensure_int(p1, p2)
         duration = ensure_time(duration)
@@ -172,7 +231,6 @@ class Control(Minitouch, Adb, Scrcpy, Window):
         #     logger.info('Swipe %s -> %s' % (point2str(*p1), point2str(*p2)))
         else:
             # ADB needs to be slow, or swipe doesn't work
-            duration *= 2.5
             logger.info('Swipe %s -> %s, %s ' % (point2str(*p1), point2str(*p2), duration))
 
         if distance_check:
@@ -189,18 +247,8 @@ class Control(Minitouch, Adb, Scrcpy, Window):
                 logger.info('Swipe distance < 10px, dropped')
                 return
 
-        if method == 'minitouch':
-            self.swipe_minitouch(p1, p2)
-        elif method == 'window_message':
-            self.swipe_window_message(p1, p2)
-        elif method == 'uiautomator2':
-            self.swipe_uiautomator2(p1, p2, duration=duration)
-        elif method == 'scrcpy':
-            self.swipe_scrcpy(p1, p2)
-        # elif method == 'MaaTouch':
-        #     self.swipe_maatouch(p1, p2)
-        else:
-            self.swipe_adb(p1, p2, duration=duration)
+        preferred = 'window_message' if getattr(self, 'is_desktop', False) else str(getattr(method, 'value', method))
+        self.input_transport.execute(preferred, 'swipe', p1, p2, duration)
 
     def swipe_vector(self, vector, box=(123, 159, 1175, 628), random_range=(0, 0, 0, 0), padding=15,
                      duration=(0.1, 0.2), whitelist_area=None, blacklist_area=None, name='SWIPE', distance_check=True):
@@ -237,19 +285,8 @@ class Control(Minitouch, Adb, Scrcpy, Window):
         logger.info(
             'Drag %s -> %s' % (point2str(*p1), point2str(*p2))
         )
-        method = self.config.script.emulator.control_method
-        if method == 'minitouch':
-            self.drag_minitouch(p1, p2, point_random=point_random)
-        elif method == 'uiautomator2':
-            self.drag_uiautomator2(
-                p1, p2, segments=segments, shake=shake, point_random=point_random, shake_random=shake_random,
-                swipe_duration=swipe_duration, shake_duration=shake_duration)
-        elif method == 'scrcpy':
-            self.drag_scrcpy(p1, p2, point_random=point_random)
-        # elif method == 'MaaTouch':
-        #     self.drag_maatouch(p1, p2, point_random=point_random)
-        else:
-            logger.warning(f'Control method {method} does not support drag well, '
-                           f'falling back to ADB swipe may cause unexpected behaviour')
-            self.swipe_adb(p1, p2, duration=ensure_time(swipe_duration * 2))
-            # self.click(Button(area=(), color=(), button=area_offset(point_random, p2), name=name))
+        method = self.config.script.device.control_method
+        preferred = 'window_message' if getattr(self, 'is_desktop', False) else str(getattr(method, 'value', method))
+        self.input_transport.execute(preferred, 'drag', p1, p2, {
+            'segments': segments, 'shake': shake, 'point_random': point_random,
+            'shake_random': shake_random, 'swipe_duration': swipe_duration, 'shake_duration': shake_duration})

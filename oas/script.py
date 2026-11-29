@@ -3,9 +3,6 @@
 # github https://github.com/runhey
 
 from functools import wraps
-import zerorpc
-import zmq
-import msgpack
 import random
 import re
 import cv2
@@ -41,7 +38,8 @@ from module.atom.ocr import RuleOcr
 from module.logger import logger
 from module.exception import *
 from module.server.i18n import I18n
-from module.ocr.rpc import ensure_ocr_server_started
+from module.ocr.shared_rpc import ensure_ocr_server_started
+from module.runtime.cancel_token import checkpoint, cancellable_sleep
 
 
 
@@ -49,6 +47,26 @@ _log_switch_lock = threading.Lock()#线程锁
 
 
 class Script:
+    def _new_device(self):
+        device = Device.__new__(Device)
+        try:
+            device.__init__(self.config)
+            return device
+        except BaseException:
+            device.close()
+            raise
+    def close(self):
+        """Safe even if configuration/device construction failed partway through."""
+        guard = self.__dict__.get('instance_guard')
+        if guard is not None:
+            try:
+                guard.release()
+            except Exception as exc:
+                logger.warning(f'Instance guard cleanup failed: {exc}')
+        device = self.__dict__.get('device')
+        if device is not None:
+            device.close()
+
     # 错峰豁免任务：恢复类任务不排队、不等执行权，避免游戏崩溃后卡在错峰队列里。
     # 这些任务即使同组另一个实例正在运行也直接执行（能顺手拿到执行权就拿）。
     STAGGER_EXEMPT_TASKS = {'Restart'}
@@ -90,7 +108,7 @@ class Script:
     def device(self) -> "Device":
         try:
             from module.device.device import Device
-            device = Device(config=self.config)
+            device = self._new_device()
             return device
         except RequestHumanTakeover:
             logger.critical('Request human takeover')
@@ -145,6 +163,13 @@ class Script:
         初始化zerorpc服务，返回端口号
         :return:
         """
+        # Native Qt GUI is an optional legacy entry point. OASX/FastAPI and all
+        # task imports do not load ZeroRPC or its transport dependencies.
+        import zerorpc
+        import zmq
+        if not self.__dict__.get('_legacy_stream_bound', False):
+            self.gui_mirror_image = zerorpc.stream(self.gui_mirror_image)
+            self._legacy_stream_bound = True
         self.server = zerorpc.Server(self)
         try:
             self.server.bind(f'tcp://127.0.0.1:{port}')
@@ -218,7 +243,6 @@ class Script:
             logger.error(e)
             return False
 
-    @zerorpc.stream
     def gui_mirror_image(self):
         """
         获取给gui显示的镜像
@@ -326,7 +350,7 @@ class Script:
             #         logger.info(f"[{self.config_name}] exited. Reason: Update")
             #         exit(0)
 
-            time.sleep(5)
+            cancellable_sleep(5)
 
             if self.config.should_reload():
                 return False
@@ -436,7 +460,7 @@ class Script:
         wait_start = time.time()
         emulator_closed = False
         while True:
-            time.sleep(poll_interval)
+            cancellable_sleep(poll_interval)
 
             if self.config.should_reload():
                 logger.info(f"[Queue] Config changed, re-evaluating")
@@ -867,11 +891,14 @@ class Script:
                 planned = plan_lineup(
                     task_name=command,
                     dungeon=dungeon_override,
-                    mode='hybrid',
+                    mode='ai',
                     preset_group=preset_group,
                     preset_team=preset_team,
                     config_model=self.config.model,
                     roster_file=getattr(auto_cfg, 'roster_file', None),
+                    enable_web_search=bool(getattr(auto_cfg, 'enable_web_search', True)),
+                    web_cache_hours=float(getattr(auto_cfg, 'web_cache_hours', 24) or 24),
+                    web_url=str(getattr(auto_cfg, 'web_url', '') or ''),
                 )
                 if planned.get('ok') and planned.get('spec') is not None:
                     spec = planned['spec']
@@ -995,7 +1022,7 @@ class Script:
         analyse_type = PostDiagnotor().handle(e=e, command=command, image=image)
         if analyse_type == AnalyzeType.SoulOverflow:
             self.config.task_call('SoulsTidy')
-            time.sleep(1)
+            cancellable_sleep(1)
 
     # 「退出游戏？取消/确认」这类系统弹窗会整屏拦截点击：导航点不动底栏，
     # 表现为 "Transition failed before leaving page_main" 反复重试直到 GameTooManyClickError。
@@ -1029,7 +1056,7 @@ class Script:
         y = (int(target[0][1]) + int(target[2][1])) // 2
         logger.warning(f'关闭系统弹窗 ({x},{y})')
         self.device.click(x, y, control_check=False)
-        time.sleep(1.0)
+        cancellable_sleep(1.0)
         return True
 
     def _repair_gate(self, phase, *, wake=0):
@@ -1130,8 +1157,31 @@ class Script:
             task_instance = task_module.ScriptTask(config=self.config, device=self.device)
             self._active_ai_task = task_instance
             from module.task_calendar.runtime import track_task
-            with track_task(self.config_name, command):
-                task_instance.run()
+            from module.runtime import features as _rt_features
+            if _rt_features.enabled('MIDDLEWARE') or _rt_features.enabled('TELEMETRY'):
+                from module.runtime.middleware import PreFlightMiddleware, TaskContext, TaskPipeline, TelemetryMiddleware
+                from module.runtime.telemetry import TelemetryStore
+                from module.runtime.cancel_token import TaskCancelled
+                middlewares = []
+                if _rt_features.enabled('MIDDLEWARE'):
+                    middlewares.append(PreFlightMiddleware())
+                if _rt_features.enabled('TELEMETRY'):
+                    _store = TelemetryStore(Path.cwd() / 'log' / 'runtime_telemetry.sqlite3')
+                    middlewares.append(TelemetryMiddleware(_store))
+                _ctx = TaskContext(instance=self.config_name, task=command, device=self.device, config=self.config)
+                _pipeline = TaskPipeline(middlewares)
+                with track_task(self.config_name, command):
+                    _res, _err = _pipeline.execute(
+                        _ctx,
+                        task_instance.run,
+                        task_end_types=(TaskEnd,),
+                        cancelled_types=(TaskCancelled,),
+                    )
+                if _err is not None:
+                    raise _err
+            else:
+                with track_task(self.config_name, command):
+                    task_instance.run()
             self._ai_task_outcome(True)
         except StaggerPreempted:
             # 执行权被 Restart 抢占：暂停当前任务，等 Restart 释放后重新排队
@@ -1239,6 +1289,7 @@ class Script:
                 show_window_by_name(target_window_name)
                 
         while 1:
+            checkpoint()
             if date.today() > start_day:
                 with _log_switch_lock:
                     logger.set_file_logger(self.config_name, do_cleanup=True)

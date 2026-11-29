@@ -3,25 +3,25 @@ import 'dart:io';
 import 'dart:async';
 import 'package:path_provider/path_provider.dart';
 import 'package:logger/logger.dart';
+import 'package:oasx/core/store/app_storage.dart';
 
 late Logger logger;
 
 Future<void> initLogger() async {
-  getApplicationCacheDirectory().then((appDocDir) {
-    String logPath = appDocDir.path;
-    Directory logDir = Directory('$logPath/logs');
-    if (!logDir.existsSync()) {
-      logDir.createSync(recursive: true);
-    }
-    String dateTime = DateTime.now().toIso8601String().substring(0, 10);
-    logger = _getLogger(logDir.path, dateTime);
-    logger.i('---------------------------------------------------------------');
-    logger.i('Logger initialized');
-    logger.i('log path: ${logDir.path}/$dateTime.txt');
-    logger.i('App path: ${Directory.current.path}');
+  final appDocDir = await getApplicationCacheDirectory();
+  String logPath = '${appDocDir.path}${AppStorage.cacheSuffix}';
+  Directory logDir = Directory('$logPath/logs');
+  if (!logDir.existsSync()) {
+    logDir.createSync(recursive: true);
+  }
+  String dateTime = DateTime.now().toIso8601String().substring(0, 10);
+  logger = _getLogger(logDir.path, dateTime);
+  logger.i('---------------------------------------------------------------');
+  logger.i('Logger initialized');
+  logger.i('log path: ${logDir.path}/$dateTime.txt');
+  logger.i('App path: ${Directory.current.path}');
 
-    _cleanupOldLogs(logDir.path);
-  });
+  await _cleanupOldLogs(logDir.path);
 }
 
 class CustomConsoleOutput extends LogOutput {

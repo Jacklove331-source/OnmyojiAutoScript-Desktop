@@ -160,6 +160,7 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, RealmRaidAssets):
         # 开始循环
         success = True
         last_battle = True  # 记录上一次战斗的结果
+        consecutive_fire_fail = 0
         # 更改循环顺序
         while 1:
             self.screenshot()
@@ -201,18 +202,32 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, RealmRaidAssets):
                 logger.info('Now is the first one')
                 if con.raid_config.exit_four:
                     logger.info('Exit four enable')
-                    self.fire(index)
-                    self.run_general_battle_back(con.general_battle_config, exit_four=True)
-                    self.fire(index)
-                    self.run_general_battle_back(con.general_battle_config, exit_four=True)
-                    self.fire(index)
-                    self.run_general_battle_back(con.general_battle_config, exit_four=True)
-                    self.fire(index)
-                    self.run_general_battle_back(con.general_battle_config, exit_four=True)
+                    for _ in range(4):
+                        if self.fire(index):
+                            self.run_general_battle_back(con.general_battle_config, exit_four=True)
+                        else:
+                            logger.warning('Exit-four fire failed to enter battle, aborting exit-four loop')
+                            break
             elif self.check_medal_is_frog(frog, medal, index):
                 # 如果挑战的这只是呱太的话，就要把锁定改为不锁定
                 con.general_battle_config.lock_team_enable = False
-            self.fire(index)
+            if not self.fire(index):
+                if lock_before:
+                    con.general_battle_config.lock_team_enable = lock_before
+                consecutive_fire_fail += 1
+                logger.warning(
+                    f'Fire {index} failed to enter battle ({consecutive_fire_fail}/3), '
+                    'skip run_general_battle to avoid 5-min stuck wait'
+                )
+                if consecutive_fire_fail >= 3:
+                    logger.warning('Consecutive fire failures reached 3, try refresh or exit RealmRaid')
+                    if con.raid_config.when_attack_fail == WhenAttackFail.CONTINUE and self.check_refresh():
+                        consecutive_fire_fail = 0
+                        continue
+                    success = False
+                    break
+                continue
+            consecutive_fire_fail = 0
             last_battle = self.run_general_battle(con.general_battle_config)
             if lock_before:
                 con.general_battle_config.lock_team_enable = lock_before
@@ -485,11 +500,11 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, RealmRaidAssets):
             if self.appear_then_click(self.I_UI_CONFIRM, interval=1):
                 continue
 
-    def fire(self, order: int):
+    def fire(self, order: int) -> bool:
         """
         挑战
         :param order:  第几个
-        :return:
+        :return: 是否已确认离开结界界面进入战斗
         """
         retry_clean = 0
         while not self.appear(self.I_RR_PERSON):
@@ -528,6 +543,8 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, RealmRaidAssets):
         # 所以每次点击前清掉该控制名的点击记录，并给 5 次上限：到顶说明这一格
         # 点不动（前置条件不满足），退出进攻循环交给上层处理，不再空点。
         attack_clicks = 0
+        fire_clicks = 0
+        entered_battle = False
         while 1:
             self.screenshot()
 
@@ -548,11 +565,20 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, RealmRaidAssets):
                 continue
 
             if not self.appear(self.I_RR_PERSON, threshold=0.8):
+                entered_battle = True
                 break
             # https://github.com/runhey/OnmyojiAutoScript/issues/1692
             if self.appear_then_click(self.I_SOUL_RAID, interval=2):
                 continue
-            if self.appear_then_click(self.I_FIRE, interval=1):
+            # 「进攻」按钮已出现时，绝不能在 interval 冷却期间穿透去点 partition_N
+            # （穿透点格子会把已打开的卡片点没或把 attack_clicks 刷满 5 次提前退出）。
+            if self.appear(self.I_FIRE):
+                clear_click_record(self.device, self.I_FIRE)
+                if self.appear_then_click(self.I_FIRE, interval=1.5):
+                    fire_clicks += 1
+                    if fire_clicks >= 6:
+                        logger.warning(f'第 {order} 格「进攻」按钮连点 {fire_clicks} 次仍未进入战斗，退出进攻循环')
+                        break
                 continue
             clear_click_record(self.device, click)
             if self.click(click, interval=1.8):
@@ -561,11 +587,12 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, RealmRaidAssets):
                     logger.warning(f'第 {order} 格连点 {attack_clicks} 次仍是未进入战斗的界面，退出进攻循环')
                     break
                 continue
-                
-        if attack_clicks >= 5:
-            logger.warning(f'Click fire {order} 未确认（连点 {attack_clicks} 次仍未进入战斗）')
-        else:
-            logger.info(f'Click fire {order} success')
+
+        if not entered_battle:
+            logger.warning(f'Click fire {order} 未确认（点格 {attack_clicks} 次 / 点进攻 {fire_clicks} 次仍未进入战斗）')
+            return False
+        logger.info(f'Click fire {order} success')
+        return True
 
     @cached_property
     def false_roi(self) -> list:

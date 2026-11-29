@@ -20,14 +20,18 @@ from module.server.calendar_router import calendar_app
 from module.server.workbench_router import app as workbench_app
 from module.server.setting import State
 from module.server.main_manager import mm
+from module.server.system_router import system_app
+from module.server.runtime_v2_router import runtime_v2_app
 from starlette.staticfiles import StaticFiles
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await on_startup()
-    yield
-    await on_shutdown()
+    try:
+        yield
+    finally:
+        await on_shutdown()
 
 app = FastAPI(
     title='OAS',
@@ -45,6 +49,8 @@ app.add_middleware(
 )
 
 app.include_router(home_app)
+app.include_router(system_app)
+app.include_router(runtime_v2_app)
 app.include_router(script_app)
 app.include_router(tool_app)
 app.include_router(ai_app)
@@ -83,6 +89,10 @@ async def on_startup():
 
 
 async def on_shutdown():
+    await mm.shutdown()
+    from module.ocr.shared_rpc import shutdown_ocr_server
+    import asyncio
+    await asyncio.to_thread(shutdown_ocr_server)
     logger.info('OAS web service shutdown done')
 
 

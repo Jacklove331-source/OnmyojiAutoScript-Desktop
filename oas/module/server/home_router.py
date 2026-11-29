@@ -7,7 +7,7 @@ from pathlib import Path
 
 from module.config.utils import write_file
 from module.logger import logger
-from module.ocr.rpc import shutdown_ocr_server
+from module.ocr.shared_rpc import shutdown_ocr_server
 from module.server.main_manager import MainManager
 from module.server.updater import Updater
 from module.server.i18n import I18n

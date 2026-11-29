@@ -578,7 +578,6 @@ class Minitouch(Connection):
         time.sleep(self.minitouch_builder.delay / 1000 + self.minitouch_builder.DEFAULT_DELAY)
         self.minitouch_builder.clear()
 
-    @retry
     def click_minitouch(self, x, y):
         builder = self.minitouch_builder
         pressure = self._humanized_pressure()
@@ -588,7 +587,6 @@ class Minitouch(Connection):
         builder.up().commit()
         self.minitouch_send()
 
-    @retry
     def long_click_minitouch(self, x, y, duration=1.0):
         duration = int(duration * 1000)
         builder = self.minitouch_builder
@@ -596,7 +594,6 @@ class Minitouch(Connection):
         builder.up().commit()
         self.minitouch_send()
 
-    @retry
     def swipe_minitouch(self, p1, p2):
         points = insert_swipe(p0=p1, p3=p2)
         builder = self.minitouch_builder
@@ -611,7 +608,6 @@ class Minitouch(Connection):
         builder.up().commit()
         self.minitouch_send()
 
-    @retry
     def drag_minitouch(self, p1, p2, point_random=(-10, -10, 10, 10)):
         p1 = np.array(p1) - random_rectangle_point(point_random)
         p2 = np.array(p2) - random_rectangle_point(point_random)

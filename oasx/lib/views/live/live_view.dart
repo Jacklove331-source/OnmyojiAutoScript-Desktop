@@ -21,7 +21,7 @@ class _LiveViewState extends State<LiveView> {
   final _healthClient = Dio(BaseOptions(
       connectTimeout: const Duration(seconds: 3),
       receiveTimeout: const Duration(seconds: 4)));
-  String _health = '正在读取自愈状态';
+  String _health = '正在读取 AI 修复状态';
   bool _reading = false;
 
   @override
@@ -61,17 +61,17 @@ class _LiveViewState extends State<LiveView> {
         if (response.statusCode != 200 ||
             data is! Map ||
             data['config'] != _configCtrl.text.trim()) {
-          _health = '服务端未提供自愈状态';
+          _health = '服务端未提供 AI 修复状态';
         } else if (data['enabled'] != true) {
-          _health = '自动恢复未启用';
+          _health = 'AI 修复未启用';
         } else if (data['has_key'] != true) {
-          _health = '自动恢复尚未配置凭据';
+          _health = 'AI 修复尚未配置 API 凭据';
         } else {
-          _health = data['mode'] == 'auto' ? '自动恢复已启用' : '自动恢复处于观察模式';
+          _health = data['mode'] == 'auto' ? 'AI 修复已启用' : 'AI 修复处于观察模式';
         }
       });
     } catch (_) {
-      if (mounted) setState(() => _health = '暂时无法读取自愈状态');
+      if (mounted) setState(() => _health = '暂时无法读取 AI 修复状态');
     } finally {
       _reading = false;
     }

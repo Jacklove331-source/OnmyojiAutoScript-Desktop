@@ -6,7 +6,7 @@ class LoginController extends GetxController {
   var password = ''.obs;
   var address = ''.obs;
 
-  GetStorage storage = GetStorage();
+  GetStorage storage = AppStorage.instance;
 
   @override
   Future<void> onInit() async {
@@ -31,8 +31,11 @@ class LoginController extends GetxController {
   }
 
   Future<void> login(String address) async {
-    ApiClient().setAddress('http://$address');
+    ApiClient().setAddress(address);
     if (await ApiClient().testAddress()) {
+      if (Get.isRegistered<ServerProfileService>()) {
+        await Get.find<ServerProfileService>().rememberConnection(address);
+      }
       Get.offAllNamed('/main');
     } else {
       Get.snackbar('Error', 'Failed to connect to OAS server');

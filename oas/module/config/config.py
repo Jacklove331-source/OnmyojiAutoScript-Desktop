@@ -115,9 +115,14 @@ class Config(ConfigState, ConfigManual, ConfigWatcher, ConfigMenu):
         try:
             return getattr(self.model, name)
         except AttributeError:
-            # 这个导致 大量的无用log
-            # logger.error(f'can not ask this variable {name}')
-            return None  # 或者抛出异常，或者返回其他默认值
+            from module.runtime import features
+            if features.enabled('STRICT_CONFIG'):
+                raise AttributeError(f"Config '{self.config_name}' has no attribute '{name}'")
+            seen = self.__dict__.setdefault('_warned_unknown_attrs', set())
+            if name not in seen and not name.startswith('__'):
+                seen.add(name)
+                logger.warning(f"Config '{self.config_name}' unknown attribute accessed: {name}")
+            return None
 
     @cached_property
     def lock_config(self) -> Lock:
@@ -172,7 +177,7 @@ class Config(ConfigState, ConfigManual, ConfigWatcher, ConfigMenu):
         保存配置文件
         :return:
         """
-        self.model.write_json(self.config_name, self.model.dict())
+        self.model.save()
 
     def update_scheduler(self) -> None:
         """

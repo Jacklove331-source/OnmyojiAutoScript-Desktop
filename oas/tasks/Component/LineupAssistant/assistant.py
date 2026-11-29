@@ -568,9 +568,21 @@ class LineupAssistantMixin:
             self._close_assistant()
 
     def _close_assistant(self) -> None:
-        for _ in range(6):
+        for _ in range(8):
             self.screenshot()
-            # 先清掉可能遮挡左上角返回按钮的残留「保存新预设」「阵容确认」「御魂方案」浮层
+            # 先清掉可能遮挡左上角返回按钮的残留浮层：选人弹窗 / 成员详情 / 未保存退出框 / 预设 / 确认
+            if self._has_exact_text((450, 25, 850, 100), '选择加入阵容的式神', 'assistant_close_picker'):
+                self.device.click(1041, 67, control_check=False)
+                time.sleep(0.75)
+                continue
+            if self._has_exact_text((360, 250, 920, 390), '当前阵容配置未保存', 'assistant_close_unsaved'):
+                self.device.click(525, 438, control_check=False)
+                time.sleep(0.75)
+                continue
+            if self._has_exact_text((450, 25, 850, 100), '主动技能配置', 'assistant_close_detail'):
+                self.device.click(1210, 62, control_check=False)
+                time.sleep(0.75)
+                continue
             if self._has_exact_text((310, 615, 570, 710), '保存新预设', 'assistant_close_preset'):
                 self.device.click(1220, 200, control_check=False)
                 time.sleep(0.7)

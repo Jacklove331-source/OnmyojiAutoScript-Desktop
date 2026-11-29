@@ -1,11 +1,11 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:get_storage/get_storage.dart';
+import 'package:oasx/core/store/app_storage.dart';
 import 'package:oasx/config/theme.dart';
 import 'package:oasx/model/const/storage_key.dart';
 
 class ThemeService extends GetxService {
-  final _storage = GetStorage();
+  final _storage = AppStorage.instance;
   final _dark = false.obs;
   final _color = ColorSeed.baseColor.color.obs;
 

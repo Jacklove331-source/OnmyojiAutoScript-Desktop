@@ -1,15 +1,16 @@
 import 'dart:convert';
 
 import 'package:get/get.dart';
-import 'package:get_storage/get_storage.dart';
+import 'package:oasx/core/store/app_storage.dart';
 import 'package:oasx/api/api_client.dart';
+import 'package:oasx/core/logging/log_store.dart';
 import 'package:oasx/model/script_model.dart';
 import 'package:oasx/service/websocket_service.dart';
 import 'package:oasx/views/overview/overview_view.dart';
 
 class ScriptService extends GetxService {
   // ignore: unused_field
-  final _storage = GetStorage();
+  final _storage = AppStorage.instance;
   final wsService = Get.find<WebSocketService>();
   final scriptModelMap = <String, ScriptModel>{}.obs;
   bool _bootstrapped = false;
@@ -40,7 +41,6 @@ class ScriptService extends GetxService {
   Future<void> onClose() async {
     await Future.wait([
       ...scriptModelMap.keys.map((e) => Future.wait([
-            stopScript(e),
             wsService.close(e),
             Get.delete<OverviewController>(tag: e, force: true)
           ])),
@@ -54,7 +54,18 @@ class ScriptService extends GetxService {
       addScriptModel(name);
     }
     wsService.removeAllListeners(name);
-    await wsService.connect(name: name, listener: (mg) => wsListener(mg, name));
+    final profileId = ApiClient().profile.id;
+    await wsService.connect(
+        name: name,
+        listener: (message) {
+          if (ApiClient().profile.id == profileId) wsListener(message, name);
+        });
+  }
+
+  Future<void> disconnectForProfileChange() async {
+    await wsService.closeAll();
+    scriptModelMap.clear();
+    _bootstrapped = false;
   }
 
   Future<void> startScript(String name) async {
@@ -64,37 +75,37 @@ class ScriptService extends GetxService {
   }
 
   void wsListener(dynamic message, String name) {
-    if (message is! String) {
-      printError(info: 'Websocket push data is not of type string and map');
-      return;
-    }
-    if (!message.startsWith('{') || !message.endsWith('}')) {
-      if (Get.isRegistered<OverviewController>(tag: name)) {
-        Get.find<OverviewController>(tag: name).addLog(message);
+    if (message is! String) return;
+    final store =
+        ScriptLogStores.instance.forScript(ApiClient().profile.id, name);
+    final model = scriptModelMap[name];
+    try {
+      final data = jsonDecode(message);
+      if (data is Map && data['state'] is int && model != null) {
+        model.update(state: ScriptState.getState(data['state']));
+        return;
       }
-      return;
-    }
-    Map<String, dynamic> data = jsonDecode(message);
-    if (data.containsKey('state')) {
-      scriptModelMap[name]!.update(state: ScriptState.getState(data['state']));
-      return;
-    }
-    if (data.containsKey('schedule')) {
-      Map run = data['schedule']['running'];
-      List<dynamic> pending = data['schedule']['pending'];
-      List<dynamic> waiting = data['schedule']['waiting'];
-      TaskItemModel runningTask = run.isNotEmpty
-          ? TaskItemModel(run['name'], run['next_run'])
-          : TaskItemModel.empty();
-      final pendingList =
-          pending.map((e) => TaskItemModel(e['name'], e['next_run'])).toList();
-      final waitingList =
-          waiting.map((e) => TaskItemModel(e['name'], e['next_run'])).toList();
-      scriptModelMap[name]!.update(
-          runningTask: runningTask,
-          pendingTaskList: pendingList,
-          waitingTaskList: waitingList);
-    }
+      if (data is Map && data['schedule'] is Map && model != null) {
+        final schedule = data['schedule'] as Map;
+        TaskItemModel? item(Object? value) {
+          if (value is! Map ||
+              value['name'] is! String ||
+              value['next_run'] is! String) return null;
+          return TaskItemModel(
+              value['name'] as String, value['next_run'] as String);
+        }
+
+        List<TaskItemModel> items(Object? value) => value is List
+            ? value.map(item).whereType<TaskItemModel>().toList()
+            : [];
+        model.update(
+            runningTask: item(schedule['running']) ?? TaskItemModel.empty(),
+            pendingTaskList: items(schedule['pending']),
+            waitingTaskList: items(schedule['waiting']));
+        return;
+      }
+    } on FormatException {/* Keep non-JSON and malformed records in history. */}
+    store.append(message);
   }
 
   Future<void> stopScript(String name) async {

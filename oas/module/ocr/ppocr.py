@@ -6,7 +6,7 @@ from pathlib import Path
 from module.logger import logger as LOG
 
 
-class TextSystem(ppocronnx.predict_system.TextSystem):
+class LocalTextSystem(ppocronnx.predict_system.TextSystem):
     def __init__(
             self,
             use_angle_cls=False,
@@ -57,6 +57,22 @@ class TextSystem(ppocronnx.predict_system.TextSystem):
     # def detect_and_ocr(self, img: np.ndarray,**kwargs):
     #     img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
     #     return super().detect_and_ocr(img, **kwargs)
+
+
+class TextSystem(LocalTextSystem):
+    """Preserve bare TextSystem() callers while sharing the default model.
+
+    Explicitly customized constructors and subclasses keep their local model,
+    rather than silently discarding caller-specific detector/provider options.
+    """
+    def __new__(cls, *args, **kwargs):
+        from module.runtime.features import enabled
+        if cls is TextSystem and not args and not kwargs and enabled('SHARED_OCR'):
+            from module.ocr.shared_rpc import ensure_ocr_server_started
+            from module.vision.inference_pool import SharedModelProxy
+            ensure_ocr_server_started()
+            return SharedModelProxy(os.environ['OAS_OCR_POOL_REGISTRY'])
+        return super().__new__(cls)
 
 
 def sorted_boxes(dt_boxes):

@@ -26,6 +26,8 @@ from module.device.device import Device
 from module.exception import ScriptError
 from module.logger import logger
 from module.ocr.base_ocr import OcrMode
+from module.runtime.cancel_token import checkpoint
+from module.vision.frame_context import FrameContext
 
 from tasks.Component.Costume.costume_base import CostumeBase
 from tasks.Component.config_base import Time
@@ -212,6 +214,7 @@ class BaseTask(AiRecoveryMixin, GlobalGameAssets, CostumeBase):
         :param threshold:
         :return: interval时间到达且匹配成功则返回True, 否则False
         """
+        checkpoint()
         if interval:
             if target.name in self.interval_timer:
                 if self.interval_timer[target.name].limit != interval:
@@ -223,7 +226,10 @@ class BaseTask(AiRecoveryMixin, GlobalGameAssets, CostumeBase):
         if isinstance(target, RuleOcr):
             appear = self.ocr_appear(target, interval)
         else:
-            appear = target.match(self.device.image, threshold=threshold)
+            frame = getattr(self.device, 'frame_context', None)
+            image = frame if (getattr(target.match, 'supports_frame_context', False) and isinstance(frame, FrameContext)
+                              and frame.belongs_to(self.device.image)) else self.device.image
+            appear = target.match(image, threshold=threshold)
 
         if appear and interval:
             self.interval_timer[target.name].reset()
@@ -584,7 +590,10 @@ class BaseTask(AiRecoveryMixin, GlobalGameAssets, CostumeBase):
             if not self.interval_timer[target.name].reached():
                 return None
 
-        result = target.ocr(self.device.image, exact=exact)
+        checkpoint()
+        frame = getattr(self.device, 'frame_context', None)
+        image = frame if isinstance(frame, FrameContext) and frame.belongs_to(self.device.image) else self.device.image
+        result = target.ocr(image, exact=exact)
         appear = False
 
         if not target.keyword or target.keyword == '':

@@ -24,7 +24,7 @@ class Routes {
     ),
     GetPage(
       name: '/settings',
-      page: () => SettingsView(),
+      page: () => const SettingsView(),
     ),
     GetPage(
       name: '/live',

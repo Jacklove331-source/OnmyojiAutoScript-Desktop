@@ -9,7 +9,8 @@ import re
 import inflection
 
 from pathlib import Path
-from pydantic import BaseModel, ValidationError, Field
+from pydantic import BaseModel, ValidationError, Field, PrivateAttr
+from module.config.migrations.v2 import ConfigV2Store
 
 from module.config.utils import *
 from module.logger import logger
@@ -100,6 +101,7 @@ from tasks.DraftDuel.config import DraftDuel
 # ----------------------------------------------------------------------------------------------------------------------
 
 class ConfigModel(ConfigBase):
+    _persisted_data: dict = PrivateAttr(default_factory=dict)
     config_name: str = "oas"
     running_task: str = ''
     script: Script = Field(default_factory=Script)
@@ -189,10 +191,12 @@ class ConfigModel(ConfigBase):
         """
         if not config_name:
             super().__init__()
+            self._persisted_data = self.model_dump(mode='json')
             return
         data = self.read_json(config_name)
         data["config_name"] = config_name
         super().__init__(**data)
+        self._persisted_data = self.model_dump(mode='json')
 
     def __setattr__(self, key, value):
         """
@@ -202,18 +206,20 @@ class ConfigModel(ConfigBase):
         :return:
         """
         super().__setattr__(key, value)
+        if key.startswith('_'):
+            return
         logger.info("auto save config")
         self.save()
 
     @staticmethod
     def read_json(config_name: str) -> dict:
         """
-        读文件 没有额外操作
+        读文件（透明支持 v1 单文件与 v2 动静分离配置，不自动迁移）
         :param config_name:  不带后缀
         :return:
         """
         filepath = Path.cwd() / "config" / f"{config_name}.json"
-        return read_file(filepath)
+        return ConfigV2Store(filepath).read()
 
     @staticmethod
     def write_json(config_name: str, data) -> None:
@@ -224,7 +230,7 @@ class ConfigModel(ConfigBase):
         :return:
         """
         filepath = Path.cwd() / "config" / f"{config_name}.json"
-        write_file(filepath, data)
+        ConfigV2Store(filepath).replace(data)
 
     def gui_args(self, task: str) -> str:
         """
@@ -268,7 +274,17 @@ class ConfigModel(ConfigBase):
 
         :return:
         """
-        self.write_json(self.config_name, self.model_dump())
+        self._save_data(self.model_dump(mode='json'))
+
+    def _save_data(self, data):
+        # Only fields edited in this model may replace fields on disk. Keep the
+        # model's own baseline, not the merged disk value, so a stale unchanged
+        # field cannot overwrite a newer external change on its next save.
+        import copy
+        normalized = json.loads(json.dumps(data, default=str))
+        filepath = Path.cwd() / 'config' / f'{self.config_name}.json'
+        ConfigV2Store(filepath).merge_changes(self._persisted_data, normalized)
+        self._persisted_data = copy.deepcopy(normalized)
 
     @staticmethod
     def type(key: str) -> str:
@@ -511,11 +527,12 @@ class ConfigModel(ConfigBase):
         # logger.info(f"new config: {data}")
 
         # write to json config  file
-        self.write_json(self.config_name, data)
+        self._save_data(data)
 
         # reload from the newly modified json config file
         data = self.read_json(self.config_name)
         super().__init__(**data)
+        self._persisted_data = self.model_dump(mode='json')
 
 
 if __name__ == "__main__":

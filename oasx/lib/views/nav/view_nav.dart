@@ -16,6 +16,7 @@ import 'package:oasx/views/overview/overview_view.dart';
 import 'package:oasx/api/api_client.dart';
 
 import 'package:oasx/config/translation/i18n_content.dart';
+import 'package:oasx/config/translation/i18n.dart' show Messages;
 import 'package:oasx/utils//platform_utils.dart';
 
 part '../../controller/ctrl_nav.dart';

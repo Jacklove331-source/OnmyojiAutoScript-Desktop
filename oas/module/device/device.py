@@ -31,14 +31,13 @@ from module.exception import (DeviceDisconnectedError,
                               RequestHumanTakeover,
                               EmulatorNotRunningError)
 from module.logger import logger
+from module.runtime.cancel_token import checkpoint
+from module.runtime.features import enabled as runtime_feature
+from module.vision.frame_context import FrameContext, register_image_padding, set_default_padding
 
 
 class Device(DesktopDevice, Platform, Screenshot, Control, AppControl, ConnectionRecovery):
     _screen_size_checked = False
-    detect_record = set()
-    click_record = deque(maxlen=15)
-    stuck_timer = Timer(60, count=60).start()
-    stuck_timer_long = Timer(300, count=300).start()
     # `LONG_WAIT` 是给任务用的「显式长等待」占位符：任务在开始一段**有时限**的等待
     # （分享面板、面板导航等）前 stuck_record_add('LONG_WAIT')，结束前 clear，
     # 这样 60s 的短定时器不会把一段正常的等待当成卡死（只有 300s 长定时器才会问）。
@@ -54,6 +53,18 @@ class Device(DesktopDevice, Platform, Screenshot, Control, AppControl, Connectio
     STUCK_ALIVE_STATES = ('battle', 'team_wait', 'alive')
 
     def __init__(self, *args, **kwargs):
+        checkpoint()
+        self.detect_record = set()
+        self.click_record = deque(maxlen=15)
+        self.stuck_timer = Timer(60, count=60).start()
+        self.stuck_timer_long = Timer(300, count=300).start()
+        self._screen_size_checked = False
+        self._screen_black_checked = False
+        self._screenshot_interval = Timer(0.1)
+        self._last_save_time = {}
+        self._closed = False
+        self.runtime_frame_count = 0
+        self.frame_context = None
         # 看门狗续期状态必须是实例级：类属性会在多个 Device 实例之间串。
         self.stuck_renew_count = 0
         self._stuck_ref_image = None
@@ -88,6 +99,7 @@ class Device(DesktopDevice, Platform, Screenshot, Control, AppControl, Connectio
         if self.is_desktop:
             self._init_desktop()
             return
+        set_default_padding(0)
 
         # Auto-fill emulator info
         if IS_WINDOWS and self.config.script.device.emulatorinfo_type == 'auto':
@@ -138,6 +150,7 @@ class Device(DesktopDevice, Platform, Screenshot, Control, AppControl, Connectio
         return False
 
     def screenshot(self):
+        checkpoint()
         """
         Returns:
             np.ndarray:
@@ -181,6 +194,14 @@ class Device(DesktopDevice, Platform, Screenshot, Control, AppControl, Connectio
         if self.handle_night_commission():
             super().screenshot()
 
+        self.runtime_frame_count += 1
+        padding = 2 if self.is_desktop else 0
+        register_image_padding(self.image, padding)
+        if runtime_feature('FRAME_CACHE'):
+            self.frame_context = FrameContext(self.image, pad_px=padding)
+        else:
+            self.frame_context = None
+        checkpoint()
         return self.image
 
     SCREENSHOT_FAIL_LIMIT = 2          # 连续失败 2 次就释放 IPC 重连
@@ -261,8 +282,20 @@ class Device(DesktopDevice, Platform, Screenshot, Control, AppControl, Connectio
         # self.config.script.device.screenshot_method = 'scrcpy'
         if self.config.script.device.screenshot_method == 'scrcpy':
             self._scrcpy_server_stop()
-        if self.config.Emulator_ScreenshotMethod == 'nemu_ipc':
+        if (not self.is_desktop and
+                getattr(self.config.script.device.screenshot_method, 'value',
+                        self.config.script.device.screenshot_method) == 'nemu_ipc'):
             self.nemu_ipc_release()
+        transport = self.__dict__.get('input_transport')
+        if transport is not None and 'minitouch' in transport.disabled:
+            client = self.__dict__.pop('_minitouch_client', None)
+            if client is not None:
+                try:
+                    client.close()
+                except OSError:
+                    pass
+            self.__dict__.pop('minitouch_builder', None)
+            transport.retry_primary('minitouch')
 
     def stuck_record_add(self, button):
         """
@@ -565,6 +598,45 @@ class Device(DesktopDevice, Platform, Screenshot, Control, AppControl, Connectio
         super().app_start()
         self.stuck_record_clear()
         self.click_record_clear()
+
+    def close(self):
+        """Release only owned local handles. Do not stop the game or ADB server."""
+        if self.__dict__.get('_closed', False):
+            return
+        self._closed = True
+        ipc = self.__dict__.pop('nemu_ipc', None)
+        if ipc is not None:
+            try:
+                try:
+                    ipc.up()
+                finally:
+                    ipc.disconnect()
+            except Exception as exc:
+                logger.warning(f'IPC cleanup failed: {exc}')
+        for name in ('_minitouch_client', 'droidcast_session', 'hermit_session'):
+            resource = self.__dict__.pop(name, None)
+            if resource is not None and callable(getattr(resource, 'close', None)):
+                try:
+                    if name == '_minitouch_client':
+                        try:
+                            resource.sendall(b'r\nc\n')  # release any held touch on this owned socket
+                        except OSError:
+                            pass
+                finally:
+                    try:
+                        resource.close()
+                    except Exception as exc:
+                        logger.warning(f'{name} cleanup failed: {exc}')
+        loop = self.__dict__.get('_minitouch_loop')
+        ws = self.__dict__.pop('_minitouch_ws', None)
+        if loop is not None and not loop.is_running() and not loop.is_closed():
+            try:
+                if ws is not None:
+                    loop.run_until_complete(asyncio.wait_for(ws.close(), timeout=0.5))
+            except Exception as exc:
+                logger.debug(f'Minitouch cleanup failed: {exc}')
+            finally:
+                loop.close()
 
     def app_stop(self):
         # 桌面模式：关闭客户端。desktop_stop_client 内部已做「窗口消失 且 进程退出」

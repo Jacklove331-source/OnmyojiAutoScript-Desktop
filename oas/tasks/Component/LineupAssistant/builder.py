@@ -258,8 +258,11 @@ class FastLineupBuilder:
             logger.debug(f'[LineupBuilder] win32 clipboard fallback: {exc}')
         return self.runner._set_clipboard(str(text))
 
-    def _input_text(self, x: int, y: int, text: str, press_enter: bool = True, clear_first: bool = True) -> bool:
-        """向输入框极速写入中文：Win32 剪贴板(<5ms) + ADB 粘贴(279)，不干扰 minitouch/uiautomator。"""
+    def _input_text(self, x: int, y: int, text: str, press_enter: bool = True, clear_first: bool = True,
+                    verify_roi: tuple[int, int, int, int] | None = None,
+                    placeholder: str = '') -> bool:
+        """向输入框极速写入中文：优先 Win32 剪贴板 + ADB 粘贴(279)，失败或未生效时回退 FastInputIME。"""
+        target_text = str(text)
         self._tap(x, y, 0.5)
         if clear_first:
             try:
@@ -267,15 +270,38 @@ class FastLineupBuilder:
                 time.sleep(0.15)
             except Exception:  # noqa: BLE001
                 pass
-        ok = self._set_win_clipboard(str(text))
+        ok = self._set_win_clipboard(target_text)
         if ok:
             time.sleep(0.12)
             try:
                 self.device.adb_shell(['input', 'keyevent', '279'])  # KEYCODE_PASTE
-                time.sleep(0.3)
+                time.sleep(0.35)
             except Exception as exc:  # noqa: BLE001
                 logger.warning(f'[LineupBuilder] adb paste failed: {exc}')
                 ok = False
+
+        # 若调用方提供了输入框占位符校验 ROI，确认粘贴确实生效，未生效则回退 FastInputIME
+        if verify_roi and placeholder:
+            self.runner.screenshot()
+            still_empty = bool(self._find_exact_text(verify_roi, placeholder, 'builder_input_verify'))
+            if still_empty:
+                logger.warning(f'[LineupBuilder] 剪贴板粘贴未生效("{target_text}")，回退 FastInputIME 输入')
+                ok = False
+                d = self._ensure_fast_ime()
+                if d is not None:
+                    try:
+                        self._tap(x, y, 0.35)
+                        # Unity 游戏画布下不存在原生 EditText 节点，u2.send_keys(clear=True)
+                        # 会触发 UIAutomator Selector 查找报错(-32002)；前面已用 keyevent 清空，
+                        # 这里必须用 clear=False 直接通过 FastInputIME 广播写入中文。
+                        d.send_keys(target_text, clear=False)
+                        time.sleep(0.35)
+                        self.runner.screenshot()
+                        ok = not bool(self._find_exact_text(verify_roi, placeholder, 'builder_input_verify_ime'))
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning(f'[LineupBuilder] FastInputIME send_keys failed: {exc}')
+                        ok = False
+
         if ok and press_enter:
             try:
                 self.device.adb_shell(['input', 'keyevent', '66'])  # KEYCODE_ENTER
@@ -283,6 +309,23 @@ class FastLineupBuilder:
             except Exception:  # noqa: BLE001
                 pass
         return ok
+
+    def _is_member_picker_open(self) -> bool:
+        """检测「选择加入阵容的式神」弹窗是否仍处于打开状态。"""
+        self.runner.screenshot()
+        return bool(self._find_exact_text((450, 25, 850, 100), '选择加入阵容的式神', 'builder_picker_open'))
+
+    def _close_member_picker_if_open(self) -> bool:
+        """若「选择加入阵容的式神」弹窗仍打开，点击右上角 (1041, 67) 关闭并复判确认。"""
+        for attempt in range(3):
+            if not self._is_member_picker_open():
+                return True
+            logger.info(f'[LineupBuilder] 关闭「选择加入阵容的式神」弹窗 ({attempt + 1}/3)')
+            self._tap(1041, 67, 0.75)
+        closed = not self._is_member_picker_open()
+        if not closed:
+            logger.warning('[LineupBuilder] 「选择加入阵容的式神」弹窗连续 3 次关闭失败')
+        return closed
 
     # ---------------- 核心建阵流程 ----------------
 
@@ -311,11 +354,12 @@ class FastLineupBuilder:
         px, py = ONMYOJI_POS.get(onmyoji_name, ONMYOJI_POS['晴明'])
         self._tap(px, py, 0.85)
 
-    def _batch_pick_members(self, members: list) -> None:
+    def _batch_pick_members(self, members: list) -> bool:
         """打开第 1 个式神槽选人弹窗，在一个弹窗内批量勾选全部式神（按稀有度防同名冲突）。"""
         if not members:
-            return
+            return True
         self._tap(MEMBER_SLOT_POS[0][0], MEMBER_SLOT_POS[0][1], 0.8)  # 打开选人弹窗
+        picked_count = 0
         for m in members[:5]:
             rarity = str(getattr(m, 'rarity', '') or '').upper()
             if rarity in RARITY_TAB_POS:
@@ -323,12 +367,24 @@ class FastLineupBuilder:
                 self._tap(rx, ry, 0.35)
             else:
                 self._tap(*RARITY_TAB_POS['全部'], 0.35)
-            self._input_text(450, 118, m.name, press_enter=True)
+            input_ok = self._input_text(
+                450, 118, m.name, press_enter=True,
+                verify_roi=(285, 90, 955, 148),
+                placeholder='点击输入搜索式神名字',
+            )
+            if not input_ok:
+                logger.warning(f'[LineupBuilder] 搜索框未写入式神名({m.name})，中止盲点防选错默认卡')
+                self._close_member_picker_if_open()
+                return False
             self._tap(975, 118, 0.55)  # 放大镜确认搜索
             self._tap(455, 240, 0.55)  # 左上角满级 6★ 卡片
+            picked_count += 1
             logger.info(f'[LineupBuilder] 已勾选式神: {rarity or "*"} {m.name}')
-        # 关闭选人弹窗
+        # 关闭选人弹窗并复判确认
         self._tap(1041, 67, 0.7)
+        if not self._close_member_picker_if_open():
+            return False
+        return picked_count > 0
 
     def _close_soul_popup_if_open(self) -> None:
         """若御魂选择弹窗仍未关闭（例如搜索无结果），主动点空白区关掉，防止吞掉后续点击。"""
@@ -443,7 +499,10 @@ class FastLineupBuilder:
             self._select_onmyoji(spec.onmyoji or '晴明')
 
             # 4. 批量勾选 5 只式神
-            self._batch_pick_members(spec.members)
+            if not self._batch_pick_members(spec.members):
+                logger.warning('[LineupBuilder] 批量选人未完成，放弃并退出编辑页')
+                self._exit_unsaved_editor()
+                return False
 
             # 5. 逐只配置御魂 / 主属性 / 速度与满暴 / 锁技能
             for idx, member in enumerate(spec.members[:5]):
@@ -474,15 +533,32 @@ class FastLineupBuilder:
         finally:
             self.restore_ime()
 
+    def _close_member_detail_if_open(self) -> bool:
+        """若成员详情/主动技能配置浮层仍打开，点击右上角 (1210, 62) 退回「阵容编辑」总览页。"""
+        for attempt in range(3):
+            self.runner.screenshot()
+            in_detail = bool(
+                self._find_exact_text((450, 25, 850, 100), '主动技能配置', 'builder_detail_open')
+                or self._find_exact_text((310, 615, 650, 710), '御魂配置优先', 'builder_detail_hint')
+            )
+            if not in_detail:
+                return True
+            logger.info(f'[LineupBuilder] 关闭「主动技能配置/成员详情」浮层 ({attempt + 1}/3)')
+            self._tap(1210, 62, 0.75)
+        return False
+
     def _exit_unsaved_editor(self) -> None:
-        """建阵异常未保存时立刻点返回 + 「退出」，避免卡在未保存弹窗里耗掉几分钟。"""
-        for _ in range(2):
+        """建阵异常未保存时先关子弹窗与成员详情、再点返回 + 「退出」，避免残留弹窗。"""
+        self._close_member_picker_if_open()
+        self._close_soul_popup_if_open()
+        self._close_member_detail_if_open()
+        for _ in range(3):
             self._tap(42, 42, 0.8)
             self.runner.screenshot()
             if self.runner.ocr_appear(_ocr((60, 5, 260, 60), '阵容助手', 'builder_exit_back'), exact=True):
                 return
             if not self.runner.ocr_appear_click(_ocr((420, 390, 640, 505), '退出', 'builder_exit_confirm'), interval=0.8):
-                self._tap(525, 440, 0.5)
+                self._tap(525, 438, 0.5)
             time.sleep(0.8)
 
     # ---------------- 计算 + 存第 10 组预设 + 一键应用 ----------------

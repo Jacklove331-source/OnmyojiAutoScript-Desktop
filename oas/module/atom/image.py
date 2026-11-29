@@ -12,20 +12,26 @@ from module.base.decorator import cached_property
 from module.logger import logger
 from module.base.utils import is_approx_rectangle
 from module.base.utils.utils import random_normal_distribution_int
+from module.vision.frame_context import current_padding, set_default_padding, frame_match
+from module.vision.template_cache import TEMPLATES
 
 # 模板匹配容差：把搜索区域（roi_back）四边各外扩该像素数，用于吸收非原生渲染
 # 环境相对模板截图环境的整体相位差（桌面客户端受 DPI 缩放重采样，约 1px）。
 # 仓库里约 1/3 的模板 roi_back 与模板等宽，此时 matchTemplate 结果只剩 1 列、
 # 横向一格都平移不了，1px 相位差就足以把「元素存在」判成「不存在」。
 # 桌面模式由 Device 置为 2，模拟器保持 0、行为逐位不变。
-ROI_MATCH_PAD = 0
 DESKTOP_ROI_MATCH_PAD = 2
+
+
+def __getattr__(name):
+    if name == 'ROI_MATCH_PAD':  # Read compatibility, without mutable process-global state.
+        return current_padding()
+    raise AttributeError(name)
 
 
 def set_roi_match_padding(pad: int) -> None:
     """设置模板匹配的 roi_back 外扩容差（像素，四边同值）。0 表示不启用。"""
-    global ROI_MATCH_PAD
-    ROI_MATCH_PAD = max(0, int(pad))
+    set_default_padding(pad)
 
 
 class RuleImage(RuleImageMallResourceMixin):
@@ -171,7 +177,7 @@ class RuleImage(RuleImageMallResourceMixin):
         返回的 x0/y0 是外扩后的原点，命中回算必须以它做基准。
         """
         x, y, w, h = [int(v) for v in roi]
-        pad = ROI_MATCH_PAD
+        pad = current_padding()
         if pad <= 0:
             return x, y, w, h
         x0 = max(0, x - pad)
@@ -250,6 +256,7 @@ class RuleImage(RuleImageMallResourceMixin):
         x, y, w, h = self._pad_roi(self.roi_back if roi is None else roi)
         return image[y:y + h, x:x + w]
 
+    @frame_match
     def match(self, image: np.array, threshold: float = None, frame_id: str = None) -> bool:
         """
         :param threshold:
@@ -299,6 +306,7 @@ class RuleImage(RuleImageMallResourceMixin):
         else:
             return False
 
+    @frame_match
     def match_multi_scale(self, image: np.array, threshold: float = None,
                           scales: list = None, scale_range: tuple = None) -> bool:
         """
@@ -355,7 +363,7 @@ class RuleImage(RuleImageMallResourceMixin):
                 continue
 
             try:
-                scaled_mat = cv2.resize(mat, (scaled_w, scaled_h))
+                scaled_mat = TEMPLATES.get(mat, scale=scale)
                 res = cv2.matchTemplate(source, scaled_mat, cv2.TM_CCOEFF_NORMED)
                 res = self._sanitize_match_result(res)
                 _, max_val, _, max_loc = cv2.minMaxLoc(res)
@@ -498,6 +506,7 @@ class RuleImage(RuleImageMallResourceMixin):
         if self.is_sift_flann:
             return self.sift_match(image, show=True)
 
+    @frame_match
     def sift_match(self, image: np.array, show=False) -> bool:
         """
         特征匹配，同样会修改 roi_front

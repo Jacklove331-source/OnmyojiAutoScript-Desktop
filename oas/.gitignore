@@ -45,6 +45,9 @@ oas-backend.bat
 .prettierrc.js
 # ai
 config/ai_recovery.key
+config/deepseek.json
+config/meta_cache.json
+config/soul_enhance_profile.json
 assets/ai_templates/**/candidates/
 assets/ai_templates/_backups/
 AGENTS.md

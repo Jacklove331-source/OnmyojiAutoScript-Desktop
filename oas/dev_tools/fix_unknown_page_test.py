@@ -280,10 +280,12 @@ class patched_ocr:
 def real_screenshot() -> np.ndarray:
     import cv2
 
-    image = cv2.imread(str(SAMPLE_SCREENSHOT))
-    if image is None:
-        raise AssertionError(f'读不到样本截图：{SAMPLE_SCREENSHOT}')
-    return image
+    if SAMPLE_SCREENSHOT.exists():
+        image = cv2.imread(str(SAMPLE_SCREENSHOT))
+        if image is not None:
+            return image
+    # 历史 error 截图被磁盘清理后，退回同坐标红色关闭叉合成图，确保离线回归随时可跑
+    return image_with_red_cross()
 
 
 def image_with_red_cross() -> np.ndarray:
@@ -618,6 +620,66 @@ def case_fullscreen_overlay_does_not_touch_main_page() -> None:
           f'clicks={task.device.clicks} back={task.device.back_keys}')
 
 
+def case_lineup_picker_overlay_closes_at_1041_67() -> None:
+    """「选择加入阵容的式神」弹窗残留时，应点击右上角 (1041, 67) 关闭而非暗层背景按钮。"""
+
+    img = np.zeros((720, 1280, 3), dtype=np.uint8)
+    # 在 (1041, 67) 附近绘制红色关闭圆钮（BGR）
+    img[50:84, 1024:1058] = (40, 40, 220)
+    frames = [
+        Frame('lineup_picker', main=False, texts=('选择加入阵容的式神',), image=img,
+              advance_on_click=True),
+        Frame('page_main', main=True),
+    ]
+    screen = FakeScreen(frames)
+    task = new_task(screen)
+    with patched_ocr(screen):
+        closed = task.close_unknown_pages(skip_first_screenshot=False, allow_ai=False)
+    check('选人弹窗残留：close_unknown_pages 成功关闭', closed is True, f'closed={closed}')
+    check('选人弹窗残留：点击命中 (1041, 67) 附近红叉',
+          len(task.device.clicks) == 1
+          and abs(task.device.clicks[0][0] - 1041) <= 15
+          and abs(task.device.clicks[0][1] - 67) <= 15,
+          f'clicks={task.device.clicks}')
+
+
+def case_pingpong_unknown_closers_cannot_loop_forever() -> None:
+    """两个暗层背景按钮交替命中（红×3→黄×1→红×3）时必须尽快耗尽预算并退出，不可无限循环。"""
+
+    screen = FakeScreen([Frame('stuck_dimmed_modal', main=False)])
+    task = new_task(screen)
+    # 模拟 DEFAULT_UNKNOWN_CLOSERS 中仅前两个按钮（如红叉/黄返回）永远命中但画面不变
+    active_closers = {
+        task._action_name(task.DEFAULT_UNKNOWN_CLOSERS[0]),
+        task._action_name(task.DEFAULT_UNKNOWN_CLOSERS[7]),
+    }
+
+    def fake_exec(action, interval=1.5, skip_first_screenshot=False):
+        name = task._action_name(action)
+        if name in active_closers:
+            task.device.click(1200, 55, control_check=False, control_name=name)
+            return True
+        return False
+
+    task._execute_action = fake_exec
+    results = []
+    with patched_ocr(screen):
+        for _ in range(16):
+            results.append(task.close_unknown_pages(skip_first_screenshot=False, allow_ai=False))
+
+    red_clicks = sum(1 for _, _, name in task.device.clicks if name == task._action_name(task.DEFAULT_UNKNOWN_CLOSERS[0]))
+    yellow_clicks = sum(1 for _, _, name in task.device.clicks if name == task._action_name(task.DEFAULT_UNKNOWN_CLOSERS[7]))
+    check('两无效按钮乒乓：红叉最多点 MAX_UNKNOWN_CLOSER_RETRIES 次',
+          red_clicks == GameUi.MAX_UNKNOWN_CLOSER_RETRIES,
+          f'red={red_clicks} max={GameUi.MAX_UNKNOWN_CLOSER_RETRIES}')
+    check('两无效按钮乒乓：黄返回最多点 MAX_UNKNOWN_CLOSER_RETRIES 次',
+          yellow_clicks == GameUi.MAX_UNKNOWN_CLOSER_RETRIES,
+          f'yellow={yellow_clicks} max={GameUi.MAX_UNKNOWN_CLOSER_RETRIES}')
+    check('两无效按钮乒乓：耗尽按钮与返回键预算后最终返回 False（允许上层超时退出）',
+          results[-1] is False and task.device.back_keys == GameUi.MAX_UNKNOWN_PAGE_BACK_PRESSES,
+          f'last={results[-1]} back_keys={task.device.back_keys} results={results}')
+
+
 # --------------------------------------------------------------------------- #
 # 主流程
 # --------------------------------------------------------------------------- #
@@ -634,6 +696,8 @@ CASES = [
     case_recovery_rounds,
     case_back_key_repeat_no_many_click_error,
     case_fullscreen_overlay_does_not_touch_main_page,
+    case_lineup_picker_overlay_closes_at_1041_67,
+    case_pingpong_unknown_closers_cannot_loop_forever,
 ]
 
 

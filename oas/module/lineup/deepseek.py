@@ -21,27 +21,39 @@ AI_RECOVERY_YAML = 'config/ai_recovery.yaml'
 
 
 def _fallback_from_ai_recovery() -> dict:
-    """当 config/deepseek.json 不存在时，尝试复用 config/ai_recovery.yaml 中已配好的密钥与地址。"""
-    if not os.path.exists(AI_RECOVERY_YAML):
-        return {}
-    try:
-        import yaml
-        with open(AI_RECOVERY_YAML, encoding='utf-8') as f:
-            raw = yaml.safe_load(f) or {}
-        if not isinstance(raw, dict):
-            return {}
-        for section in (raw, raw.get('llm') or {}, raw.get('deepseek') or {}, raw.get('provider') or {}):
-            if isinstance(section, dict) and section.get('api_key'):
-                base = str(section.get('base_url') or DEFAULT_BASE_URL)
-                if 'deepseek' in base.lower() or not section.get('base_url'):
-                    return {
-                        'api_key': str(section.get('api_key')),
-                        'base_url': base,
-                        'model': str(section.get('model') or DEFAULT_MODEL),
-                    }
-    except Exception:  # noqa: BLE001
-        pass
-    return {}
+    """当 config/deepseek.json 不存在或缺密钥时，自动复用 config/ai_recovery.yaml 与 config/ai_recovery.key。"""
+    out: dict = {}
+    key_file = 'config/ai_recovery.key'
+    if os.path.exists(AI_RECOVERY_YAML):
+        try:
+            import yaml
+            with open(AI_RECOVERY_YAML, encoding='utf-8') as f:
+                raw = yaml.safe_load(f) or {}
+            if isinstance(raw, dict):
+                api_sec = raw.get('api') if isinstance(raw.get('api'), dict) else {}
+                if api_sec.get('base_url'):
+                    out['base_url'] = str(api_sec['base_url'])
+                if api_sec.get('key_file'):
+                    key_file = str(api_sec['key_file'])
+                for section in (raw, api_sec, raw.get('llm') or {}, raw.get('deepseek') or {}, raw.get('provider') or {}):
+                    if isinstance(section, dict) and section.get('api_key'):
+                        out['api_key'] = str(section['api_key'])
+                        if section.get('base_url'):
+                            out['base_url'] = str(section['base_url'])
+                        break
+        except Exception:  # noqa: BLE001
+            pass
+    if not out.get('api_key') and key_file and os.path.exists(key_file):
+        try:
+            with open(key_file, encoding='utf-8') as kf:
+                for line in kf:
+                    s = line.strip()
+                    if s and not s.startswith('#'):
+                        out['api_key'] = s
+                        break
+        except OSError:
+            pass
+    return out
 
 
 def load_config(path: str = CONFIG_PATH) -> dict:
@@ -64,6 +76,8 @@ def load_config(path: str = CONFIG_PATH) -> dict:
         'timeout': int(data.get('timeout') or 60),
         'retries': int(data.get('retries') if data.get('retries') is not None else 2),
         'temperature': float(data.get('temperature') or 0.2),
+        'search_provider': str(data.get('search_provider') or ''),
+        'search_api_key': str(data.get('search_api_key') or ''),
     }
 
 
@@ -220,15 +234,17 @@ def ask_lineup(task_name: str, roster: list, meta: dict,
 
 def ask_lineup_spec(task_name: str, dungeon: str, roster: dict, inventory: list,
                     preset_group: int = 10, preset_team: int = 1,
-                    config: dict | None = None):
-    """让 DeepSeek 输出可直接送入游戏「阵容助手」建阵的结构化 LineupSpec。"""
+                    config: dict | None = None,
+                    web_guides: dict | None = None,
+                    local_reference: dict | None = None):
+    """让 DeepSeek 结合「实时社区攻略（B站/NGA/大神/网页）+ 账号真实卡池与御魂」输出结构化 LineupSpec。"""
     from module.lineup.spec import LineupSpec
 
     top_units = sorted(
         roster.values(),
         key=lambda s: (getattr(s, 'level', 0), getattr(s, 'star', 0), getattr(s, 'skill_total', 0)),
         reverse=True,
-    )[:60]
+    )[:120]
     roster_brief = [
         {
             'name': s.name,
@@ -239,35 +255,66 @@ def ask_lineup_spec(task_name: str, dungeon: str, roster: dict, inventory: list,
         }
         for s in top_units
     ]
+    guide_text = str((web_guides or {}).get('summary_text') or '').strip()
+    guide_sources = list((web_guides or {}).get('sources') or [])
+
     system = (
-        '你是阴阳师自动阵容专家。只能从用户已拥有的高练度式神与御魂套装里挑选 5 位式神，'
-        '并且必须针对具体玩法机制定制差异化阵容（例如：结界突破/道馆要一速拉条+先手双核+蚌精防反击；'
+        '你是阴阳师自动阵容专家。你必须同时结合两方面信息来定制 5 位式神阵容：\n'
+        '【一、社区最新主流攻略】优先吸收 user 消息中 community_web_guides（来自 B站视频、B站专栏、NGA、网易大神及网页攻略）'
+        '里当前版本的主流打法思路、核心体系、御魂搭配与配速顺序；\n'
+        '【二、账号真实卡池与御魂】严格只能从 owned_shikigami 与 soul_inventory 中挑选用户实际拥有的高练度式神与御魂，'
+        '严禁使用未拥有的式神！若社区主流攻略里的核心式神用户没有，必须从 owned_shikigami 里挑选定位最接近的高练度下位替代，'
+        '并在 description 中简短注明“参考社区思路 + 账号适配替换”。\n'
+        '必须针对具体玩法机制定制差异化阵容（例如：结界突破/道馆要一速拉条+先手双核+蚌精防反击；'
         '斗技要招财/蚌精/地藏/先手控制与核；地域鬼王/逢魔/秘闻要针对长线或高血量带增伤与续航；'
-        '石距/金币本带铁鼠增收；御魂本按层数配速）。'
-        '规则：1) soul2 只能取 ["","暴击","攻击加成","生命加成","防御加成","效果命中","效果抵抗","暴击伤害"]，'
-        '严禁填「速度」（阴阳师无速度两件套）；'
-        '2) name 必须采用「OAS<玩法中文简称>-<阵容特点>」格式（如 "OAS结界-双拉一波"、"OAS超鬼王-单体爆发"，不加中括号），便于 OCR 精准识别，禁用泛化名；'
-        '3) 必须严格输出合法 JSON：'
-        '{"name":"OAS玩法-特点","onmyoji":"晴明","description":"简短配速说明",'
+        '石距/金币本带铁鼠增收；御魂本/魂王/魂土按层数配速）。\n'
+        '硬性格式规则：\n'
+        '1) soul2 只能取 ["","暴击","攻击加成","生命加成","防御加成","效果命中","效果抵抗","暴击伤害"]，'
+        '严禁填「速度」（阴阳师无速度两件套）；\n'
+        '2) name 必须采用「OAS<玩法中文简称>-<阵容特点>」格式（如 "OAS结界-双拉一波"、"OAS魂王-照须速刷"，不加中括号），便于 OCR 精准识别，禁用泛化名；\n'
+        '3) members 数组必须严格只有 5 位式神（绝对不要把晴明/神乐/源博雅/八百比丘尼/源赖光等阴阳师放进 members 数组，阴阳师只填在 onmyoji 字段）；\n'
+        '4) 必须严格输出合法 JSON：'
+        '{"name":"OAS玩法-特点","onmyoji":"晴明","description":"简短配速与社区参考说明",'
         '"members":[{"name":"式神名","rarity":"SSR","soul4":"破势","soul2":"暴击",'
         '"slot2":["攻击加成","速度"],"slot4":["攻击加成"],"slot6":["暴击","暴击伤害"],'
         '"min_speed":171,"super_star":false,"full_crit":true,"lock_skill":3,"role":"主C"}]}'
     )
-    user = json.dumps({
+    user_payload = {
         'task': task_name,
         'dungeon': dungeon,
         'owned_shikigami': roster_brief,
         'soul_inventory': summarize_inventory(inventory, limit=20),
-    }, ensure_ascii=False)
+    }
+    if guide_text:
+        user_payload['community_web_guides'] = {
+            'topic': (web_guides or {}).get('topic', ''),
+            'sources': guide_sources,
+            'stale': bool((web_guides or {}).get('stale', False)),
+            'guides': guide_text,
+        }
+    if local_reference:
+        user_payload['local_template_hint'] = local_reference
+    user = json.dumps(user_payload, ensure_ascii=False)
     raw = chat_json(
         [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}],
         config=config,
     )
+    # 防御性清洗：剔除模型偶发误塞进 members 的阴阳师条目，并确保最多 5 位式神
+    _ONMYOJI_NAMES = {'晴明', '神乐', '源博雅', '八百比丘尼', '源赖光', '藤原道长'}
+    raw_members = raw.get('members')
+    if isinstance(raw_members, list):
+        cleaned_members = [
+            m for m in raw_members
+            if isinstance(m, dict) and str(m.get('name') or '').strip() not in _ONMYOJI_NAMES
+        ]
+        if len(cleaned_members) > 5:
+            cleaned_members = cleaned_members[:5]
+        raw['members'] = cleaned_members
     raw['dungeon'] = dungeon or raw.get('dungeon') or ''
     raw['task_name'] = task_name
     raw['preset_group'] = int(preset_group)
     raw['preset_team'] = int(preset_team)
-    raw['source'] = 'deepseek-ai'
+    raw['source'] = 'deepseek-ai+web' if guide_text else 'deepseek-ai'
     spec = LineupSpec.from_dict(raw)
     errors = spec.validate(roster)
     if errors:

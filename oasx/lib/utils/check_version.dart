@@ -1,30 +1,8 @@
 import 'package:flutter_markdown/flutter_markdown.dart';
-import 'package:flutter_nb_net/flutter_net.dart';
+export 'package:oasx/api/github_version_model.dart';
 import 'package:get/get.dart';
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-
-class GithubVersionModel extends BaseNetModel {
-  @override
-  GithubVersionModel fromJson(Map<String, dynamic> json) {
-    return GithubVersionModel.fromJson(json);
-  }
-
-  GithubVersionModel({
-    this.version,
-    this.body,
-    this.updatedAt,
-  });
-  GithubVersionModel.fromJson(dynamic json) {
-    version = json['tag_name'];
-    body = json['body'];
-    updatedAt = json['updated_at'];
-  }
-
-  String? version;
-  String? body;
-  String? updatedAt; // 长这样 2025-08-26T12:32:36Z
-}
 
 // 对版本进行对比，如果last > current 则返回true
 bool compareVersion(String current, String last) {

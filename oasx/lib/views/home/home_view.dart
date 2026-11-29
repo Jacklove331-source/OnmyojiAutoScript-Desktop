@@ -2,8 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:get/get.dart';
 import 'package:styled_widget/styled_widget.dart';
-import 'package:flutter_markdown/flutter_markdown.dart' hide MarkdownWidget;
-import 'package:markdown_widget/markdown_widget.dart' show MarkdownWidget;
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:oasx/utils/logger.dart';
@@ -38,7 +37,7 @@ class HomeView extends StatelessWidget {
           } else {
             // 当Future成功完成时，显示数据
             String content = snapshot.data?.content ?? githubReadme;
-            return MarkdownWidget(data: content).paddingAll(10);
+            return Markdown(data: content).paddingAll(10);
           }
         });
   }

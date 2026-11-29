@@ -139,6 +139,7 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
     # 2) 右上角红色关闭叉的颜色几何（实地样本 log/error/1795179872096 中心约 (1210, 109)）。
     OVERLAY_CLOSE_ATTEMPTS = 3
     OVERLAY_CLOSE_CROSS_ROI = (1170, 60, 110, 100)
+    OVERLAY_LINEUP_PICKER_CLOSE_ROI = (990, 20, 110, 95)
     OVERLAY_CLOSE_CROSS_MIN_PIXELS = 120
     O_OVERLAY_TITLE_BOUNTY = StrictKeywordOcr(
         roi=(500, 30, 300, 70),
@@ -148,17 +149,47 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         keyword="悬赏封印",
         name="overlay_title_bounty",
     )
-    OVERLAY_TITLE_RULES = (O_OVERLAY_TITLE_BOUNTY,)
+    O_OVERLAY_TITLE_LINEUP_PICKER = StrictKeywordOcr(
+        roi=(450, 25, 400, 75),
+        area=(0, 0, 1280, 720),
+        mode="Full",
+        method="Default",
+        keyword="选择加入阵容的式神",
+        name="overlay_title_lineup_picker",
+    )
+    O_OVERLAY_UNSAVED_LINEUP = StrictKeywordOcr(
+        roi=(360, 250, 560, 140),
+        area=(0, 0, 1280, 720),
+        mode="Full",
+        method="Default",
+        keyword="当前阵容配置未保存",
+        name="overlay_unsaved_lineup",
+    )
+    OVERLAY_TITLE_RULES = (O_OVERLAY_TITLE_BOUNTY, O_OVERLAY_TITLE_LINEUP_PICKER, O_OVERLAY_UNSAVED_LINEUP)
     C_OVERLAY_CLOSE_X = RuleClick(
         roi_front=(1204, 95, 18, 18),
         roi_back=(1204, 95, 18, 18),
         name="overlay_close_x",
+    )
+    C_OVERLAY_LINEUP_PICKER_CLOSE_X = RuleClick(
+        roi_front=(1032, 58, 18, 18),
+        roi_back=(1032, 58, 18, 18),
+        name="overlay_lineup_picker_close_x",
+    )
+    C_OVERLAY_UNSAVED_LINEUP_EXIT = RuleClick(
+        roi_front=(495, 424, 60, 28),
+        roi_back=(495, 424, 60, 28),
+        name="overlay_unsaved_lineup_exit",
     )
     # 未知页关闭全部失败后，再给几轮「退回可用页面并复判」的机会，不直接判未知页。
     PAGE_RECOVERY_ROUNDS = 2
     # 返回键总量上限：避免「按了也没用」时被上层当成一直在进展（每次 reset 超时）
     # 而无限按下去；一旦重新识别到主界面/町中，这个预算会重置。
     MAX_UNKNOWN_PAGE_BACK_PRESSES = 4
+    # 单次连续未知页突围期间，单个传统关闭动作的最大尝试次数（防两按钮乒乓死循环）
+    MAX_UNKNOWN_CLOSER_RETRIES = 3
+    # 连续处于未知页时允许重置 goto_page 超时计时器的最大次数（防永不超时空转）
+    MAX_CONSECUTIVE_UNKNOWN_CLOSES = 12
 
     def __init__(self, config, device):
         """初始化 GameUi 运行时。
@@ -829,11 +860,13 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         """
 
         if self.appear(self.I_CHECK_MAIN):
-            # 回到可用页面了，返回键预算重置，下一次未知页还能重新退
+            # 回到可用页面了，返回键预算与未知页关闭计数重置，下一次未知页还能重新退
             self._unknown_page_back_presses = 0
+            self._unknown_closer_burst_counts = {}
             return True
         if self.appear(self.I_CHECK_TOWN):
             self._unknown_page_back_presses = 0
+            self._unknown_closer_burst_counts = {}
             return True
         return False
 
@@ -862,7 +895,7 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         logger.info(f'Press BACK to leave the unknown screen ({reason})')
         return True
 
-    def _detect_overlay_close_cross(self, image=None) -> tuple[int, int] | None:
+    def _detect_overlay_close_cross(self, image=None, roi=None) -> tuple[int, int] | None:
         """用颜色几何定位全屏浮层右上角的红色关闭叉。
 
         不新增模板 png：样本 log/error/1795179872096 里关闭叉是纯红色块，
@@ -870,6 +903,7 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
 
         Args:
             image: 待检测截图，默认取设备当前截图。
+            roi: 可选检测 ROI `(x, y, width, height)`，默认使用 `OVERLAY_CLOSE_CROSS_ROI`。
 
         Returns:
             关闭叉中心坐标；红色主体不够大时返回 None。
@@ -878,7 +912,7 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         image = self.device.image if image is None else image
         if image is None:
             return None
-        x, y, width, height = self.OVERLAY_CLOSE_CROSS_ROI
+        x, y, width, height = self.OVERLAY_CLOSE_CROSS_ROI if roi is None else roi
         crop = image[y:y + height, x:x + width]
         if crop is None or crop.size == 0 or crop.ndim != 3:
             return None
@@ -916,6 +950,14 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         for rule in self.OVERLAY_TITLE_RULES:
             if self.ocr_appear(rule):
                 logger.info(f'Fullscreen overlay detected by OCR keyword "{rule.keyword}"')
+                if rule is self.O_OVERLAY_TITLE_LINEUP_PICKER:
+                    point = (
+                        self._detect_overlay_close_cross(roi=self.OVERLAY_LINEUP_PICKER_CLOSE_ROI)
+                        or self.C_OVERLAY_LINEUP_PICKER_CLOSE_X.coord()
+                    )
+                    return 'ocr', point
+                if rule is self.O_OVERLAY_UNSAVED_LINEUP:
+                    return 'ocr', self.C_OVERLAY_UNSAVED_LINEUP_EXIT.coord()
                 return 'ocr', self._detect_overlay_close_cross()
         point = self._detect_overlay_close_cross()
         if point is not None:
@@ -1130,9 +1172,17 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
             return True
 
         logger.warning("Try switch to a supported page")
+        burst_counts = getattr(self, '_unknown_closer_burst_counts', None)
+        if burst_counts is None:
+            burst_counts = {}
+            self._unknown_closer_burst_counts = burst_counts
         for action in [*self.navigator.local_unknown_closers, *self.DEFAULT_UNKNOWN_CLOSERS]:
             action_name = self._action_name(action)
-            # 若最后3次执行的都是该动作，则跳过该动作尝试其他动作
+            # 同一轮连续未知页期间，单个关闭动作累计尝试达到上限后跳过：
+            # 旧版只检查 history[-3:] == [action]*3，在两个暗层无效按钮之间交替
+            # （红×3 → 黄×1 → 红×3）时会永久乒乓死循环。
+            if burst_counts.get(action_name, 0) >= self.MAX_UNKNOWN_CLOSER_RETRIES:
+                continue
             if len(self.navigator.unknown_close_history) >= 3 and \
                     self.navigator.unknown_close_history[-3:] == [action_name] * 3:
                 continue
@@ -1141,6 +1191,7 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
             # 模板列表长度和下面的返回键上限约束，不需要游戏自己的连点熔断来兜底。
             self.device.click_record_clear()
             if self._execute_action(action, interval=1.5, skip_first_screenshot=False):
+                burst_counts[action_name] = burst_counts.get(action_name, 0) + 1
                 self._record_unknown_close_event(f"{action_name}")
                 # 关掉未知界面后等待页面变化, 防止多次识别到未知界面
                 time.sleep(random.randrange(8, 16, 1) / 10)
@@ -1250,6 +1301,8 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         repeated_failure_transition_key: str | None = None
         repeated_failure_count = 0
         last_repeated_failure_close_result: str | None = None
+        consecutive_unknown_closes = 0
+        self._unknown_closer_burst_counts = {}
 
         def reset_repeated_transition_failures() -> None:
             nonlocal repeated_failure_transition_key, repeated_failure_count
@@ -1261,12 +1314,21 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
             skip_first_screenshot = False
 
             if current is None:
-                if self.close_unknown_pages(skip_first_screenshot=False):
-                    progress_timer.reset()
+                close_ok = self.close_unknown_pages(skip_first_screenshot=False)
+                if close_ok:
+                    consecutive_unknown_closes += 1
+                    if consecutive_unknown_closes <= self.MAX_CONSECUTIVE_UNKNOWN_CLOSES:
+                        progress_timer.reset()
+                    else:
+                        logger.warning(
+                            f'Consecutive unknown-page closes reached cap '
+                            f'({consecutive_unknown_closes}/{self.MAX_CONSECUTIVE_UNKNOWN_CLOSES}); '
+                            'stop resetting goto_page timeout'
+                        )
                     last_progress_signature = ("close_unknown", destination.key)
                     last_detected_page_key = None
                     reset_repeated_transition_failures()
-                elif progress_timer.reached():
+                if (not close_ok or consecutive_unknown_closes > self.MAX_CONSECUTIVE_UNKNOWN_CLOSES) and progress_timer.reached():
                     self._log_navigation_timeout(
                         destination,
                         last_path_signature=last_progress_signature,
@@ -1276,6 +1338,9 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
                     )
                     raise GamePageUnknownError(f"Cannot goto page[{destination}]")
                 continue
+
+            consecutive_unknown_closes = 0
+            self._unknown_closer_burst_counts = {}
 
             if current.key != last_detected_page_key:
                 self._run_enter_success_hooks_if_needed(current)

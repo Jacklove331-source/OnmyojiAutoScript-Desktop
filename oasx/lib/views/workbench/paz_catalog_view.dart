@@ -281,7 +281,7 @@ class _PazCatalogBlockState extends State<PazCatalogBlock> {
               style: TextStyle(fontSize: 11.5, color: t.inkSoft)),
           Text('御魂 ${counts['snapshot_soul'] ?? 0} 件 / 套装 ${counts['soul_set'] ?? 0}',
               style: TextStyle(fontSize: 11.5, color: t.inkSoft)),
-          Text('任务 ${daily} 每日 · ${weekly} 每周',
+          Text('任务 $daily 每日 · $weekly 每周',
               style: TextStyle(fontSize: 11.5, color: t.inkSoft)),
           Text('悬赏 ${_bounty['clues'] ?? 0} 线索 / ${_bounty['stages'] ?? 0} 关卡',
               style: TextStyle(fontSize: 11.5, color: t.inkSoft)),
@@ -466,7 +466,7 @@ class _PazCatalogBlockState extends State<PazCatalogBlock> {
             if (_cosOffset < _cosTotal)
               TextButton(
                 onPressed: () => _searchCosmetics(append: true),
-                child: Text('加载更多（${_cosOffset}/$_cosTotal）'),
+                child: Text('加载更多（$_cosOffset/$_cosTotal）'),
               ),
           ]),
           const SizedBox(height: 6),

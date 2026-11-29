@@ -98,6 +98,14 @@ class SoulEnhanceConfig(BaseModel):
         default=True,
         description='soul_enhance_auto_draft_help',
     )
+    enable_smart_profile: bool = Field(
+        default=True,
+        description='soul_enhance_smart_profile_help',
+    )
+    profile_cache_hours: int = Field(
+        default=24, ge=1, le=24 * 14,
+        description='soul_enhance_profile_cache_help',
+    )
     dry_run: bool = Field(
         default=False,
         description='soul_enhance_dry_run_help',

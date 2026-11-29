@@ -1,4 +1,4 @@
-import 'package:flutter_nb_net/flutter_net.dart';
+import 'package:oasx/core/network/http_client.dart';
 
 class UpdateInfoModel extends BaseNetModel {
   @override
@@ -18,15 +18,14 @@ class UpdateInfoModel extends BaseNetModel {
     branch = json['branch'];
     currentCommit = json['current_commit']!.cast<String>();
     latestCommit = json['latest_commit']!.cast<String>();
-    // commit = 
+    // commit =
     //      json['commit']!.map<List<String>>((dynamic e) => e.cast<String>() ).toList();
 
     commit = [];
-    json['commit']!.forEach((e){
+    json['commit']!.forEach((e) {
       commit!.add(e.cast<String>());
     });
-
-  }                                                                          
+  }
 
   bool? isUpdate;
   String? branch;

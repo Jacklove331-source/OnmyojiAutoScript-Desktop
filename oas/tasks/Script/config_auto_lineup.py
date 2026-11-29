@@ -52,6 +52,7 @@ class AutoLineup(BaseModel):
     roster_file: str = Field(default='config/roster.json', description='auto_lineup_roster_file_help')
     min_score: int = Field(default=55, ge=0, le=100, description='auto_lineup_min_score_help')
     data_file: str = Field(default='config/auto_lineup.json', description='auto_lineup_data_file_help')
+    enable_web_search: bool = Field(default=True, description='auto_lineup_web_search_help')
     web_url: str = Field(default='', description='auto_lineup_web_url_help')
     web_cache_hours: int = Field(default=24, ge=0, le=24 * 30, description='auto_lineup_web_cache_help')
     default_preset_group: int = Field(default=10, ge=1, description='auto_lineup_default_group_help')

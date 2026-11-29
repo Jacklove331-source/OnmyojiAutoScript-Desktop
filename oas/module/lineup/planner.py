@@ -824,8 +824,12 @@ def plan_lineup(task_name: str, dungeon: str = '',
                 preset_team: int = 1,
                 config_model=None,
                 ai_config: dict | None = None,
-                roster_file: str | None = None) -> dict[str, Any]:
-    """按账号真实式神+技能+御魂规划最优 LineupSpec，统一落指定预设组（默认第 10 组）。"""
+                roster_file: str | None = None,
+                enable_web_search: bool = True,
+                web_cache_hours: float = 24.0,
+                web_url: str = '',
+                web_guides: dict | None = None) -> dict[str, Any]:
+    """按账号真实式神+技能+御魂，并联合 B站/NGA/网易大神/网页最新攻略规划最优 LineupSpec，统一落指定预设组（默认第 10 组）。"""
     dungeon_tuple = resolve_task_dungeon(task_name, config_model=config_model, override=dungeon)
     dungeon_key = dungeon_key_of(dungeon_tuple)
 
@@ -843,13 +847,47 @@ def plan_lineup(task_name: str, dungeon: str = '',
     ranked.sort(key=lambda r: (r['exact_dungeon'], r['task_match'], r['score']), reverse=True)
     best_local = ranked[0] if ranked else None
 
-    # 若要求 AI 模式，或 hybrid 模式下本地未精确命中（既没命中副本也没命中任务）/得分偏低，尝试 DeepSeek 规划
+    # 若要求 AI 模式，或 hybrid 模式下本地未精确命中（既没命中副本也没命中任务）/得分偏低，尝试「联网社区攻略 + DeepSeek」联合规划
     local_matched = bool(best_local and (best_local['exact_dungeon'] or best_local['task_match']))
     want_ai = (
         mode == 'ai'
         or (mode == 'hybrid' and (best_local is None or best_local['score'] < 75 or not local_matched))
     )
     if want_ai and mode != 'local':
+        guides_data = web_guides
+        if guides_data is None and enable_web_search:
+            try:
+                from module.lineup import deepseek as _ds_mod
+                from module.lineup import web_guide as _wg_mod
+                eff_ai_cfg = ai_config or _ds_mod.load_config()
+                guides_data = _wg_mod.fetch_community_guides(
+                    task_name=task_name,
+                    dungeon=dungeon_key,
+                    ttl_hours=float(web_cache_hours or 24.0),
+                    web_url=str(web_url or ''),
+                    ai_config=eff_ai_cfg,
+                )
+                hit_cnt = len(guides_data.get('items') or [])
+                src_str = '/'.join(guides_data.get('sources') or []) or '无'
+                cache_tag = '缓存命中' if guides_data.get('from_cache') else '实时检索'
+                logger.info(
+                    f'[AutoLineup] 社区攻略({cache_tag}): 主题={guides_data.get("topic")} '
+                    f'命中 {hit_cnt} 条 [{src_str}]'
+                )
+            except Exception as wg_exc:  # noqa: BLE001
+                logger.warning(f'[AutoLineup] 社区攻略联网检索失败，继续纯 DeepSeek 规划: {wg_exc}')
+                guides_data = None
+
+        local_hint = None
+        if best_local and best_local.get('spec') is not None:
+            l_spec = best_local['spec']
+            local_hint = {
+                'name': l_spec.name,
+                'score': best_local['score'],
+                'members': [m.name for m in l_spec.members],
+                'description': l_spec.description,
+            }
+
         try:
             from module.lineup import deepseek
             spec = deepseek.ask_lineup_spec(
@@ -860,17 +898,33 @@ def plan_lineup(task_name: str, dungeon: str = '',
                 preset_group=preset_group,
                 preset_team=preset_team,
                 config=ai_config,
+                web_guides=guides_data,
+                local_reference=local_hint,
             )
             spec.preset_group = int(preset_group)
             spec.preset_team = int(preset_team)
+            g_cnt = len((guides_data or {}).get('items') or [])
+            g_srcs = '/'.join((guides_data or {}).get('sources') or [])
+            if g_cnt > 0:
+                src_label = 'deepseek-ai+web'
+                reason = f'DeepSeek AI+联网攻略({g_srcs}, {g_cnt}条)定制阵容: {spec.name}'
+            else:
+                src_label = 'deepseek-ai'
+                reason = f'DeepSeek AI 定制阵容: {spec.name}'
             return {
                 'ok': True,
                 'spec': spec,
                 'dungeon_tuple': dungeon_tuple,
                 'dungeon_key': dungeon_key,
-                'source': 'deepseek-ai',
-                'reason': f'DeepSeek AI 定制阵容: {spec.name}',
+                'source': src_label,
+                'reason': reason,
                 'missing': [],
+                'web_guides': {
+                    'count': g_cnt,
+                    'sources': list((guides_data or {}).get('sources') or []),
+                    'from_cache': bool((guides_data or {}).get('from_cache', False)),
+                    'topic': str((guides_data or {}).get('topic') or ''),
+                },
             }
         except Exception as exc:  # noqa: BLE001
             logger.warning(f'[AutoLineup] DeepSeek 规划失败，回退本地最优模板: {exc}')

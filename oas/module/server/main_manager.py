@@ -7,7 +7,8 @@ import sys
 import os
 import signal
 from asyncio.tasks import Task
-from threading import Thread
+from threading import Thread, Event
+from module.runtime.supervisor import RuntimeSupervisor
 
 from module.logger import logger
 from module.config.config import Config
@@ -24,6 +25,8 @@ class MainManager(ConfigManager):
     def __init__(self) -> None:
         super().__init__()
         self.script_process: dict[str: ScriptProcess] = {}  # 脚本进程
+        self.supervisor = RuntimeSupervisor(self.script_process)
+        self._shutdown_event = Event()
         self._all_script_files = self.all_script_files()
         for script_name in self._all_script_files:
             self.script_process[script_name] = ScriptProcess(script_name)
@@ -60,11 +63,7 @@ class MainManager(ConfigManager):
         except SystemExit as e:
             logger.info('Kill the main process')
             # sys.exit(0)
-            try:
-                os.kill(os.getpid(), signal.SIGILL)
-                print("Process killed successfully.")
-            except OSError:
-                print("Failed to kill the process.")
+            logger.info('Manager event loop exited')
 
         except Exception as e:
             logger.exception(e)
@@ -73,14 +72,16 @@ class MainManager(ConfigManager):
     async def push_data_handle(self):
         tasks: dict[str, Task] = {}
         from asyncio import sleep
-        while 1:
+        while not self._shutdown_event.is_set():
             await sleep(3)
             if MainManager.signal_kill_server:  # 结束所有的进程
                 logger.info('Kill all server')
-                for script_p in self.script_process.values():
-                    await script_p.stop()
-                logger.info('Kill push data thread')
-                sys.exit(0)
+                await self.shutdown()
+                from module.server.setting import State
+                server = getattr(State, 'uvicorn_server', None)
+                if server is not None:
+                    server.should_exit = True
+                break
             # logger.info(asyncio.all_tasks())
             for name, script_p in self.script_process.items():
                 # 遍历所有的
@@ -98,8 +99,17 @@ class MainManager(ConfigManager):
                 if coroutine_log_name not in tasks:
                     tasks[coroutine_log_name] = asyncio.create_task(script_p.coroutine_broadcast_log(),
                                                                     name=coroutine_log_name)
+        for task in tasks.values():
+            task.cancel()
+        await asyncio.gather(*tasks.values(), return_exceptions=True)
+
+    async def shutdown(self):
+        self._shutdown_event.set()
+        return await self.supervisor.shutdown()
 
     async def restart_processes(self, script_instances: list[str]):
+        if self.supervisor.stopping:
+            raise RuntimeError('Server is stopping')
         for instance in script_instances:
             logger.info(f'Restart script {instance}')
             if instance not in self.script_process:

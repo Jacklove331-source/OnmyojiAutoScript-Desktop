@@ -1199,6 +1199,7 @@ def _lineup_plan(
             "reason": res.get("reason"),
             "dungeon_key": res.get("dungeon_key"),
             "dungeon_tuple": list(res.get("dungeon_tuple") or ()),
+            "web_guides": res.get("web_guides"),
             "spec": spec.to_dict(),
         })
     except Exception as exc:

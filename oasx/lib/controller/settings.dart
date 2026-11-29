@@ -1,5 +1,5 @@
 import 'package:get/get.dart';
-import 'package:get_storage/get_storage.dart';
+import 'package:oasx/core/store/app_storage.dart';
 import 'package:oasx/api/api_client.dart';
 import 'package:oasx/service/script_service.dart';
 import 'package:oasx/config/translation/i18n_content.dart';
@@ -12,26 +12,29 @@ import 'package:oasx/config/global.dart';
 /// language: String ["en-US", "zh-CN", "zh-TW", "ja-JP"]
 /// 关于桌面分辨率的适配： 不知道如何下手
 class SettingsController extends GetxController {
-  GetStorage storage = GetStorage();
+  GetStorage storage = AppStorage.instance;
   late String temporaryDirectory;
+  Future<void>? _ready;
+  Future<void> get ready => _ready ??= _initialize();
 
   @override
   void onInit() {
-    updateTemporaryDirectory();
-    getCurrentVersion().then((value) {
-      GlobalVar.version = value;
-    });
+    ready.catchError(
+        (Object error) => printError(info: 'Settings initialization: $error'));
     super.onInit();
   }
 
-  void updateTemporaryDirectory() {
+  Future<void> _initialize() async {
+    await updateTemporaryDirectory();
+    GlobalVar.version = await getCurrentVersion();
+  }
+
+  Future<void> updateTemporaryDirectory() async {
     temporaryDirectory = storage.read('temporaryDirectory') ?? './';
     printInfo(info: 'Old TemporaryDirectory : $temporaryDirectory');
-    getTemporaryDirectory().then((value) {
-      temporaryDirectory = value.path;
-      printInfo(info: 'New TemporaryDirectory : $temporaryDirectory');
-      storage.write('temporaryDirectory', temporaryDirectory);
-    });
+    final directory = await getTemporaryDirectory();
+    temporaryDirectory = directory.path;
+    await storage.write('temporaryDirectory', temporaryDirectory);
   }
 
   Future<void> killServer() async {

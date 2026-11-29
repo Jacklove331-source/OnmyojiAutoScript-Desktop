@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:get_storage/get_storage.dart';
+import 'package:oasx/core/store/app_storage.dart';
 import 'package:oasx/api/api_client.dart';
 import 'package:oasx/component/log/log_widget.dart';
 import 'package:oasx/component/oas_panel.dart';
@@ -15,7 +15,6 @@ import 'package:oasx/views/home/tool_view.dart';
 import 'package:oasx/views/home/updater_view.dart';
 import 'package:oasx/views/live/live_monitor.dart';
 import 'package:oasx/views/layout/overview_assets.dart';
-import 'package:oasx/views/workbench/paz_catalog_view.dart';
 import 'package:oasx/views/nav/view_nav.dart';
 import 'package:oasx/views/overview/overview_view.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -39,7 +38,7 @@ class DesktopLayoutView extends StatefulWidget {
 }
 
 class _DesktopLayoutViewState extends State<DesktopLayoutView> {
-  final _storage = GetStorage();
+  final _storage = AppStorage.instance;
   late final NavCtrl _nav;
   late final ScriptService _scripts;
   Worker? _accountsWorker;
@@ -95,11 +94,11 @@ class _DesktopLayoutViewState extends State<DesktopLayoutView> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: const PreferredSize(
-        preferredSize: const Size.fromHeight(48),
+        preferredSize: Size.fromHeight(48),
         child: WindowCaption(
           brightness: Brightness.dark,
-          backgroundColor: const Color(0xff22282e),
-          title: const Padding(
+          backgroundColor: Color(0xff22282e),
+          title: Padding(
             padding: EdgeInsets.only(left: 18),
             child: Row(children: [
               Text('OASX',
@@ -207,7 +206,7 @@ class _DesktopLayoutViewState extends State<DesktopLayoutView> {
               _navButton(
                   '实时监控', Icons.desktop_windows_outlined, _DesktopPage.monitor),
               _navButton('运行记录', Icons.assignment_outlined, _DesktopPage.logs),
-              _navButton('AI 自愈', Icons.health_and_safety_outlined,
+              _navButton('AI 修复', Icons.build_circle_outlined,
                   _DesktopPage.aiRecovery),
               _navButton('工具', Icons.handyman_outlined, _DesktopPage.tools),
               Padding(
@@ -276,12 +275,12 @@ class _DesktopLayoutViewState extends State<DesktopLayoutView> {
             decoration: BoxDecoration(
                 border: Border.all(color: const Color(0xff6d604d)),
                 borderRadius: BorderRadius.circular(30)),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 10, vertical: 9),
               child:
                   Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const Icon(Icons.hub_outlined, color: gold, size: 15),
-                const SizedBox(width: 7),
+                Icon(Icons.hub_outlined, color: gold, size: 15),
+                SizedBox(width: 7),
                 Flexible(
                     child: Text('已选择服务端',
                         style: TextStyle(color: gold, fontSize: 12))),
@@ -328,7 +327,7 @@ class _DesktopLayoutViewState extends State<DesktopLayoutView> {
       _DesktopPage.calendar: '日程表',
       _DesktopPage.monitor: '实时监控',
       _DesktopPage.logs: '运行记录',
-      _DesktopPage.aiRecovery: 'AI 自愈',
+      _DesktopPage.aiRecovery: 'AI 修复',
       _DesktopPage.tools: '工具',
     };
     return Row(children: [

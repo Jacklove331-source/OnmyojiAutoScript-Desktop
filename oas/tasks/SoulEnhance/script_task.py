@@ -383,7 +383,8 @@ class ScriptTask(GameUi, SoulsTidyAssets):
 
     # ---------- 单颗御魂强化状态机 ----------
 
-    def _enhance_one_soul(self, initial: SoulSnapshot, strategy: str, cfg: SoulEnhanceConfig) -> dict[str, Any]:
+    def _enhance_one_soul(self, initial: SoulSnapshot, strategy: str, cfg: SoulEnhanceConfig,
+                          smart_profile: dict[str, Any] | None = None) -> dict[str, Any]:
         """执行单颗御魂的分段强化 / 直拉与止损判定。"""
         # 1. 从整理页详情弹窗点击「强化」进入「御魂强化」页
         self.screenshot()
@@ -461,6 +462,7 @@ class ScriptTask(GameUi, SoulsTidyAssets):
             dec = decide_after_step(
                 prev, curr, strategy, bad_rolls, cfg,
                 rolls_map=rolls_map, initial_legs=initial_legs,
+                smart_profile=smart_profile,
             )
             action = dec['action']
             bad_rolls = int(dec['bad_rolls'])
@@ -499,7 +501,8 @@ class ScriptTask(GameUi, SoulsTidyAssets):
     def run_enhance(self, cfg_override: SoulEnhanceConfig | None = None,
                     draft_override: list[DraftTarget] | None = None,
                     max_pages: int = 12,
-                    navigate: bool = True) -> dict[str, Any]:
+                    navigate: bool = True,
+                    profile_override: dict[str, Any] | None = None) -> dict[str, Any]:
         """执行一次完整的御魂批量强化流程并返回结构化战报。"""
         cfg = cfg_override or self.config.soul_enhance.soul_enhance_config
         mode_val = cfg.mode.value if hasattr(cfg.mode, 'value') else str(cfg.mode)
@@ -509,6 +512,7 @@ class ScriptTask(GameUi, SoulsTidyAssets):
             'dry_run': bool(cfg.dry_run),
             'draft_source': '',
             'draft_total': 0,
+            'profile_source': '',
             'scanned': 0,
             'processed': 0,
             'previewed': 0,
@@ -520,6 +524,25 @@ class ScriptTask(GameUi, SoulsTidyAssets):
             'stop_reason': '扫描完成',
             'items': [],
         }
+
+        # 0. 加载账号专属动态留存画像（社区御魂趋势 + 本地式神池 + 本地御魂仓库缺口，24h 缓存）
+        smart_profile: dict[str, Any] | None = profile_override
+        if smart_profile is None and bool(getattr(cfg, 'enable_smart_profile', True)):
+            try:
+                from tasks.SoulEnhance.advisor import get_smart_profile
+                smart_profile = get_smart_profile(
+                    tier=cfg.maturity_tier,
+                    ttl_hours=float(getattr(cfg, 'profile_cache_hours', 24) or 24),
+                )
+                stats['profile_source'] = str(smart_profile.get('source') or '')
+                cache_tag = '缓存命中' if smart_profile.get('from_cache') else '实时计算'
+                logger.info(
+                    f"[SoulEnhance] 账号动态策略画像({cache_tag}, 来源={stats['profile_source']}): "
+                    f"{smart_profile.get('summary', '')}"
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(f'[SoulEnhance] 动态策略画像加载失败，按标准平安志规则运行: {exc}')
+                smart_profile = None
 
         # 1. 加载工作台强化草稿清单
         draft_targets: list[DraftTarget] | None = None
@@ -600,7 +623,9 @@ class ScriptTask(GameUi, SoulsTidyAssets):
                             self._click_xy(gx, gy, name='se_uncheck_slot', wait_after=0.25)
                             continue
 
-                        admit = evaluate_admission(snap, cfg, draft_targets=draft_targets)
+                        admit = evaluate_admission(
+                            snap, cfg, draft_targets=draft_targets, smart_profile=smart_profile,
+                        )
                         if not admit['admit']:
                             stats['skipped'] += 1
                             logger.info(
@@ -633,7 +658,7 @@ class ScriptTask(GameUi, SoulsTidyAssets):
                             continue
 
                         # 实战强化这颗御魂
-                        res = self._enhance_one_soul(snap, admit['mode_used'], cfg)
+                        res = self._enhance_one_soul(snap, admit['mode_used'], cfg, smart_profile=smart_profile)
                         outcome = res['outcome']
                         if matched_draft is not None and outcome not in ('gold_low', 'fodder_empty', 'skipped'):
                             matched_draft.matched = True

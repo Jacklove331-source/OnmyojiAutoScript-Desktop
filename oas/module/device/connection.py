@@ -23,6 +23,7 @@ from module.device.method.utils import (
 from module.config.server import set_server
 from module.exception import RequestHumanTakeover, EmulatorNotRunningError
 from module.logger import logger
+from module.runtime.cancel_token import cancellable_sleep
 from module.map.map_grids import SelectedGrids
 
 def retry(func):
@@ -674,7 +675,7 @@ class Connection(ConnectionAttr):
         Args:
             second(int, float, tuple):
         """
-        time.sleep(ensure_time(second))
+        cancellable_sleep(ensure_time(second))
 
     _orientation_description = {
         0: 'Normal',

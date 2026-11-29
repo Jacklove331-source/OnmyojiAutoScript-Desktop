@@ -518,8 +518,9 @@ def evaluate_workbench_admission(snap: SoulSnapshot, cfg: SoulEnhanceConfig) -> 
 def evaluate_workbench_step(curr: SoulSnapshot, rolls_map: dict[str, int],
                             cfg: SoulEnhanceConfig,
                             initial_legs: int | None = None,
-                            gained: dict[str, float] | None = None) -> dict[str, Any] | None:
-    """基于平安志 28 条规则计算「当前分 + 剩手数理论最高上限分」，执行数学止损。
+                            gained: dict[str, float] | None = None,
+                            smart_profile: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """基于平安志 28 条规则计算「当前分 + 剩手数理论最高上限分」，并叠加账号动态画像修正，执行数学止损。
 
     返回 None 表示当前御魂未命中任何平安志规则，由调用方自动回退到通用策略判定。
     """
@@ -630,9 +631,21 @@ def evaluate_workbench_step(curr: SoulSnapshot, rolls_map: dict[str, int],
     # 在所有命中的非纯速规则中，取「理论最高上限最高」的那条（绝不误杀极防/极攻/反堆等特殊胚）
     non_pure_speed.sort(key=lambda r: (-r['max_possible'], -r['current_score']))
     best = non_pure_speed[0]
-    stop_line, lock_line = _tier_score_lines(cfg.maturity_tier, best['keep_score'], best['observe_score'])
+    base_stop_line, base_lock_line = _tier_score_lines(cfg.maturity_tier, best['keep_score'], best['observe_score'])
 
-    # 数学上限止损：就算剩下手数全中核心属性，最终得分也够不到当前练度留存线
+    adj_delta = 0.0
+    adj_tag = ''
+    if smart_profile:
+        from tasks.SoulEnhance.advisor import resolve_soul_adjustment
+        adj = resolve_soul_adjustment(curr.set_name, curr.slot, curr.main_attr, smart_profile)
+        adj_delta = float(adj.get('delta') or 0.0)
+        adj_tag = str(adj.get('tag') or '')
+
+    stop_line = max(45.0, min(85.0, round(base_stop_line + adj_delta, 1)))
+    lock_line = max(stop_line + 5.0, min(90.0, round(base_lock_line + adj_delta, 1)))
+    tag_suffix = f' {adj_tag}' if adj_tag else ''
+
+    # 数学上限止损：就算剩下手数全中核心属性，最终得分也够不到当前练度（叠加账号动态修正后）留存线
     if best['max_possible'] < stop_line:
         return {
             'action': stop_action,
@@ -642,9 +655,10 @@ def evaluate_workbench_step(curr: SoulSnapshot, rolls_map: dict[str, int],
             'rule_name': best['rule_name'],
             'current_score': best['current_score'],
             'max_possible': best['max_possible'],
+            'profile_delta': adj_delta,
             'reason': (
                 f"平安志数学止损[{best['rule_name']}]：+{curr.level} 当前 {best['current_score']:.0f} 分，"
-                f"剩 {remaining_to_15} 手理论上限 {best['max_possible']:.0f} 分 < 留存线 {stop_line:.0f} 分"
+                f"剩 {remaining_to_15} 手理论上限 {best['max_possible']:.0f} 分 < 留存线 {stop_line:.0f} 分{tag_suffix}"
             ),
         }
 
@@ -664,9 +678,10 @@ def evaluate_workbench_step(curr: SoulSnapshot, rolls_map: dict[str, int],
                 'rule_name': best['rule_name'],
                 'current_score': best['current_score'],
                 'max_possible': best['max_possible'],
+                'profile_delta': adj_delta,
                 'reason': (
                     f"平安志终评[{best['rule_name']}]：+15 最终 {best['current_score']:.0f} 分 "
-                    f"(留存线 {stop_line:.0f} / 上锁线 {lock_line:.0f})"
+                    f"(留存线 {stop_line:.0f} / 上锁线 {lock_line:.0f}){tag_suffix}"
                 ),
             }
         # 若用户设了阶梯试探目标（如 +6 / +9），能活着走到这里说明理论上限达标
@@ -679,9 +694,10 @@ def evaluate_workbench_step(curr: SoulSnapshot, rolls_map: dict[str, int],
             'rule_name': best['rule_name'],
             'current_score': best['current_score'],
             'max_possible': best['max_possible'],
+            'profile_delta': adj_delta,
             'reason': (
                 f"平安志试探达标[{best['rule_name']}]：+{curr.level} 当前 {best['current_score']:.0f} 分"
-                f"（理论上限 {best['max_possible']:.0f} 分）"
+                f"（理论上限 {best['max_possible']:.0f} 分）{tag_suffix}"
             ),
         }
 
@@ -693,9 +709,10 @@ def evaluate_workbench_step(curr: SoulSnapshot, rolls_map: dict[str, int],
         'rule_name': best['rule_name'],
         'current_score': best['current_score'],
         'max_possible': best['max_possible'],
+        'profile_delta': adj_delta,
         'reason': (
             f"平安志继续[{best['rule_name']}]：+{curr.level} 当前 {best['current_score']:.0f} 分，"
-            f"理论上限 {best['max_possible']:.0f} 分 >= 留存线 {stop_line:.0f} 分"
+            f"理论上限 {best['max_possible']:.0f} 分 >= 留存线 {stop_line:.0f} 分{tag_suffix}"
         ),
     }
 
@@ -720,8 +737,9 @@ def _resolve_strategy(snap: SoulSnapshot, cfg: SoulEnhanceConfig) -> str:
 
 
 def evaluate_admission(snap: SoulSnapshot, cfg: SoulEnhanceConfig,
-                       draft_targets: list[DraftTarget] | None = None) -> dict[str, Any]:
-    """判断一颗未满级坯子是否通过准入、值得开始强化。"""
+                       draft_targets: list[DraftTarget] | None = None,
+                       smart_profile: dict[str, Any] | None = None) -> dict[str, Any]:
+    """判断一颗未满级坯子是否通过准入、值得开始强化（支持叠加账号动态画像）。"""
     if snap.level >= int(cfg.target_level):
         return {'admit': False, 'reason': f'已达目标等级 +{snap.level}', 'mode_used': 'skip', 'draft': None}
 
@@ -732,6 +750,14 @@ def evaluate_admission(snap: SoulSnapshot, cfg: SoulEnhanceConfig,
     if allowed_slots and snap.slot and snap.slot not in allowed_slots:
         return {'admit': False, 'reason': f'{snap.slot} 号位不在筛选范围内', 'mode_used': 'filter', 'draft': None}
 
+    adj_delta = 0.0
+    adj_tag = ''
+    if smart_profile and snap.set_name:
+        from tasks.SoulEnhance.advisor import resolve_soul_adjustment
+        adj = resolve_soul_adjustment(snap.set_name, snap.slot, snap.main_attr, smart_profile)
+        adj_delta = float(adj.get('delta') or 0.0)
+        adj_tag = str(adj.get('tag') or '')
+
     mode_val = cfg.mode.value if hasattr(cfg.mode, 'value') else str(cfg.mode)
     if draft_targets is not None and mode_val in ('workbench_draft', 'hybrid'):
         hit = match_draft_target(snap, draft_targets)
@@ -739,12 +765,22 @@ def evaluate_admission(snap: SoulSnapshot, cfg: SoulEnhanceConfig,
             strat = _resolve_strategy(snap, cfg)
             return {
                 'admit': True,
-                'reason': f'命中工作台强化草稿 ({hit.set_name} {hit.slot}号 {hit.main_attr}, 评分 {hit.score:.1f})',
+                'reason': f'命中工作台强化草稿 ({hit.set_name} {hit.slot}号 {hit.main_attr}, 评分 {hit.score:.1f})'
+                          + (f' {adj_tag}' if adj_tag else ''),
                 'mode_used': strat,
                 'draft': hit,
             }
         if mode_val == 'workbench_draft':
             return {'admit': False, 'reason': '未命中工作台强化草稿清单', 'mode_used': 'draft_miss', 'draft': None}
+
+    # 账号动态画像严重溢出保护：对已严重溢出(delta >= +6)的套装/号位，非满4腿且不带速度的普通胚直接跳过省金币
+    if adj_delta >= 6.0 and snap.sub_count < 4 and snap.speed < 2.0:
+        return {
+            'admit': False,
+            'reason': f'动态画像跳过非满腿溢出胚({snap.sub_count}腿无速) {adj_tag}',
+            'mode_used': 'profile_overflow',
+            'draft': None,
+        }
 
     # 阶梯规则准入判定
     if cfg.require_4_lines and snap.sub_count < 4:
@@ -752,7 +788,10 @@ def evaluate_admission(snap: SoulSnapshot, cfg: SoulEnhanceConfig,
 
     strat = _resolve_strategy(snap, cfg)
     if strat == StrategyPreset.WORKBENCH.value:
-        return evaluate_workbench_admission(snap, cfg)
+        wb = evaluate_workbench_admission(snap, cfg)
+        if wb['admit'] and adj_tag:
+            wb['reason'] = f"{wb['reason']} {adj_tag}"
+        return wb
 
     if strat == StrategyPreset.SPEED.value:
         if snap.speed >= 2.0:
@@ -776,7 +815,8 @@ def evaluate_admission(snap: SoulSnapshot, cfg: SoulEnhanceConfig,
 def decide_after_step(prev: SoulSnapshot, curr: SoulSnapshot, strategy: str,
                       bad_rolls_so_far: int, cfg: SoulEnhanceConfig,
                       rolls_map: dict[str, int] | None = None,
-                      initial_legs: int | None = None) -> dict[str, Any]:
+                      initial_legs: int | None = None,
+                      smart_profile: dict[str, Any] | None = None) -> dict[str, Any]:
     """在每升 3 级后，对比强化前后副属性，决定继续强化 / 达标上锁 / 歪了止损标弃置。"""
     updated_rolls, gained = update_rolls_map(prev, curr, rolls_map)
 
@@ -791,9 +831,12 @@ def decide_after_step(prev: SoulSnapshot, curr: SoulSnapshot, strategy: str,
         return {'action': 'continue', 'bad_rolls': bad_rolls_so_far, 'rolls_map': updated_rolls,
                 'gained': gained, 'reason': f'直拉继续 (+{curr.level} -> +{cfg.target_level})'}
 
-    # 平安志 28 条规则 + 理论上限数学止损
+    # 平安志 28 条规则 + 理论上限数学止损 + 账号动态画像修正
     if strategy == StrategyPreset.WORKBENCH.value:
-        wb_res = evaluate_workbench_step(curr, updated_rolls, cfg, initial_legs=initial_legs, gained=gained)
+        wb_res = evaluate_workbench_step(
+            curr, updated_rolls, cfg,
+            initial_legs=initial_legs, gained=gained, smart_profile=smart_profile,
+        )
         if wb_res is not None:
             return wb_res
         # 未命中 28 条规则时自动回退到通用策略（赌速/输出/辅助）
@@ -801,6 +844,15 @@ def decide_after_step(prev: SoulSnapshot, curr: SoulSnapshot, strategy: str,
             curr,
             cfg.model_copy(update={'strategy': StrategyPreset.AUTO}),
         )
+
+    adj_delta = 0.0
+    adj_tag = ''
+    if smart_profile and curr.set_name:
+        from tasks.SoulEnhance.advisor import resolve_soul_adjustment
+        adj = resolve_soul_adjustment(curr.set_name, curr.slot, curr.main_attr, smart_profile)
+        adj_delta = float(adj.get('delta') or 0.0)
+        adj_tag = str(adj.get('tag') or '')
+    tag_suffix = f' {adj_tag}' if adj_tag else ''
 
     valid_set = (
         SPEED_VALID_SUBS if strategy == 'speed'
@@ -838,20 +890,21 @@ def decide_after_step(prev: SoulSnapshot, curr: SoulSnapshot, strategy: str,
         return {'action': 'continue', 'bad_rolls': new_bad, 'rolls_map': updated_rolls,
                 'gained': gained, 'reason': f'赌速中腿：+{curr.level} 速度 {curr.speed:.2f}，继续冲'}
 
-    # 输出 / 辅助歪腿次数止损
-    if new_bad > int(cfg.max_bad_rolls):
+    # 输出 / 辅助歪腿次数止损（严重溢出套装自动收紧 1 次歪腿容忍）
+    eff_max_bad = max(0, int(cfg.max_bad_rolls) - (1 if adj_delta >= 6.0 else 0))
+    if new_bad > eff_max_bad:
         return {
             'action': stop_action,
             'bad_rolls': new_bad,
             'rolls_map': updated_rolls,
             'gained': gained,
-            'reason': f'歪腿止损：+{curr.level} 累计歪 {new_bad} 次 > 上限 {cfg.max_bad_rolls} (本次+{gained})',
+            'reason': f'歪腿止损：+{curr.level} 累计歪 {new_bad} 次 > 上限 {eff_max_bad} (本次+{gained}){tag_suffix}',
         }
 
     if curr.level >= int(cfg.target_level):
-        act = 'finish_lock' if (cfg.auto_lock_good and new_bad <= int(cfg.max_bad_rolls)) else 'finish_keep'
+        act = 'finish_lock' if (cfg.auto_lock_good and new_bad <= eff_max_bad) else 'finish_keep'
         return {'action': act, 'bad_rolls': new_bad, 'rolls_map': updated_rolls,
-                'gained': gained, 'reason': f'强化达标：+{curr.level} (累计歪 {new_bad} 次)'}
+                'gained': gained, 'reason': f'强化达标：+{curr.level} (累计歪 {new_bad} 次){tag_suffix}'}
 
     return {'action': 'continue', 'bad_rolls': new_bad, 'rolls_map': updated_rolls,
-            'gained': gained, 'reason': f'+{curr.level} 命中有效属性 {gained}，继续强化'}
+            'gained': gained, 'reason': f'+{curr.level} 命中有效属性 {gained}，继续强化{tag_suffix}'}

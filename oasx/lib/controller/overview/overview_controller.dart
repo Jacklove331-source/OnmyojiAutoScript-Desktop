@@ -6,11 +6,10 @@ class OverviewController extends GetxController with LogMixin {
   late final scriptModel = scriptService.findScriptModel(name)!;
 
   OverviewController({required this.name});
-
+  late final LogStore _instanceLogs =
+      ScriptLogStores.instance.forScript(ApiClient().profile.id, name);
   @override
-  void onInit() {
-    super.onInit();
-  }
+  LogStore get logStore => _instanceLogs;
 
   @override
   Future<void> onClose() async {

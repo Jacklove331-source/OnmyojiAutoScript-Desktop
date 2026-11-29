@@ -36,6 +36,7 @@ class _LogWidgetState extends State<LogWidget> {
   @override
   void initState() {
     super.initState();
+    widget.controller.attachLogView();
     _scrollController ??= ScrollController(
         initialScrollOffset: widget.controller.savedScrollOffsetVal);
     // 位置调整
@@ -78,6 +79,19 @@ class _LogWidgetState extends State<LogWidget> {
   }
 
   @override
+  void didUpdateWidget(covariant LogWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.detachLogView();
+      if (oldWidget.controller.scrollLogs == _scrollLogs) {
+        oldWidget.controller.scrollLogs = null;
+      }
+      widget.controller.attachLogView();
+      widget.controller.scrollLogs = _scrollLogs;
+    }
+  }
+
+  @override
   void deactivate() {
     if (_scrollController != null && _scrollController!.hasClients) {
       widget.controller.saveScrollOffset(_scrollController!.offset);
@@ -90,6 +104,10 @@ class _LogWidgetState extends State<LogWidget> {
     if (_scrollController != null && _scrollController!.hasClients) {
       widget.controller.saveScrollOffset(_scrollController!.offset);
     }
+    if (widget.controller.scrollLogs == _scrollLogs) {
+      widget.controller.scrollLogs = null;
+    }
+    widget.controller.detachLogView();
     _scrollController?.dispose();
     _scrollController = null;
     super.dispose();
@@ -191,10 +209,40 @@ class TopLogPanel extends StatelessWidget {
               const Spacer(),
               if (enableAutoScroll ?? true) _autoScrollButton(),
               if (enableCopy ?? true) _copyButton(),
+              IconButton(
+                  icon: const Icon(Icons.download_outlined, size: 20),
+                  tooltip: '导出日志 JSON',
+                  onPressed: controller.exportLogs),
               if (enableClear ?? true) _deleteButton(),
               if (enableCollapse ?? true) _collapseButton(),
             ],
           ).paddingAll(8).constrained(height: 48),
+          Row(children: [
+            Obx(() => DropdownButton<String>(
+                  value: controller.logLevel.value,
+                  items: const [
+                    'ALL',
+                    'DEBUG',
+                    'INFO',
+                    'WARNING',
+                    'ERROR',
+                    'CRITICAL'
+                  ]
+                      .map((level) =>
+                          DropdownMenuItem(value: level, child: Text(level)))
+                      .toList(),
+                  onChanged: (level) => controller.filterLogs(level: level),
+                )),
+            const SizedBox(width: 12),
+            Expanded(
+                child: TextField(
+              decoration: const InputDecoration(
+                  isDense: true,
+                  hintText: '搜索日志或任务',
+                  prefixIcon: Icon(Icons.search)),
+              onChanged: (text) => controller.filterLogs(search: text),
+            )),
+          ]).paddingSymmetric(horizontal: 8),
           // 底部
           if (bottomChild != null) ...[
             const Divider(height: 1),

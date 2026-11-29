@@ -7,15 +7,27 @@
 # OnmyojiAutoScript Desktop（OAS 电脑端魔改增强版）
 
 > 一个基于上游 **OnmyojiAutoScript (OAS)** 与 **OASX** 深度自改维护的 **Windows 电脑端阴阳师自动化脚本完整源码库**，包含：
-> - **`oas/`**：Python 3.10 自动化调度与任务引擎（64 项日常/周常/活动任务 + 自动御魂强化 + 百鬼棋局稳前四 + 自动阵容适配 + 御魂工作台 + AI 视觉自愈）
+> - **`oas/`**：Python 3.10 自动化调度与任务引擎（64 项日常/周常/活动任务 + 自动御魂强化 + 百鬼棋局稳前四 + 自动阵容适配 + 御魂工作台 + AI 视觉修复）
 > - **`oasx/`**：Flutter Windows 桌面客户端源码（和风界面重构、资产总览、实时日志与全中文词条）
 
-- **最新版 Windows 桌面客户端成品下载（`v0.3.2-desktop`）**：
-  - **GitHub Releases**：[前往下载 v0.3.2-desktop](https://github.com/Jacklove331-source/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop)
-  - **GitCode 国内极速镜像**：[前往下载 v0.3.2-desktop](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop)
+- **最新版 Windows 桌面客户端成品下载（`v0.3.2-desktop-r2`）**：
+  - **GitHub Releases**：[前往下载 v0.3.2-desktop-r2](https://github.com/Jacklove331-source/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop-r2)
+  - **GitCode 国内极速镜像**：[前往下载 v0.3.2-desktop-r2](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop-r2)
 - **姊妹仓库（手机免 Root 后台虚拟屏版）**：
-  - [OnmyojiAutoScript-All (GitHub)](https://github.com/Jacklove331-source/OnmyojiAutoScript-All) ｜ [GitCode 国内镜像](https://gitcode.com/wrsndm1/oas-private)
+  - [OnmyojiAutoScript-Android (GitHub)](https://github.com/Jacklove331-source/OnmyojiAutoScript-Android) ｜ [GitCode 国内镜像](https://gitcode.com/wrsndm1/oas-private)
 - **开源协议**：[GNU General Public License v3.0](LICENSE)
+
+---
+
+## 2026-11-29 更新
+
+- **Runtime 2.0**：任务监督、取消与优雅停止、事件流、诊断面板、视觉推理池与配置迁移；保留传统运行模式的兼容入口。
+- **AI 修复页面内配置 API**：可直接设置服务地址、密钥及视觉、代码、阵容模型，支持保存和测试连接；配置接口只返回脱敏信息。
+- **自动阵容联网攻略 + DeepSeek**：默认检索公开攻略，结合本地式神池生成阵容；检索结果缓存 24 小时，可配置可选搜索服务。
+- **御魂强化动态画像**：结合社区趋势、本地式神池和御魂库存生成限幅评分修正，默认开启并按日缓存。
+- 修复未知页重复关闭、阵容输入浮层与结界突破冷却误点等稳定性问题。
+
+最新源码和 `v0.3.2-desktop-r2` Windows 客户端已包含上述更新；使用新增 AI 配置和诊断面板时，请同步更新本仓库 `oas/` 后端。
 
 ---
 
@@ -26,7 +38,7 @@ flowchart LR
     UI["OASX 桌面端 (oasx/)<br/>Flutter Windows 客户端 · 资产总览 · 参数配置 · 实时监控"]
     API["本地 FastAPI / WebSocket 服务<br/>调度控制 · 实时日志 · 平安志御魂工作台 WebUI"]
     CORE["OAS 任务引擎 (oas/)<br/>64 项自动化任务 · 百鬼棋局策略 · 自动御魂强化 · 自动阵容"]
-    OCR["离线视觉识别层<br/>PP-OCRv6_small + OpenCV 模板匹配 + 可选 AI 视觉自愈"]
+    OCR["离线视觉识别层<br/>PP-OCRv6_small + OpenCV 模板匹配 + 可选 AI 视觉修复"]
     EMU["安卓模拟器 (MuMu 12 等)<br/>nemu_ipc 极速截屏 + minitouch 拟人触控 + ADB 断连自愈"]
 
     UI <--> API
@@ -54,7 +66,7 @@ flowchart LR
 
 ### 4. 资产与御魂工作台 + 稳定性加固
 - **本地 Web 工作台**：内置御魂筛选、强化草稿生成、式神池扫描与账户资产展示（`oas/tasks/Workbench`）。
-- **模拟器高可靠自愈**：支持 MuMu `nemu_ipc` 超时自动释放重连与 ADB 降级、ADB 掉线/换端口自动重连与 `serial` 换绑、可选 DeepSeek 视觉自愈诊断层（默认 `observe` 仅观察不点击）。
+- **模拟器高可靠自愈**：支持 MuMu `nemu_ipc` 超时自动释放重连与 ADB 降级、ADB 掉线/换端口自动重连与 `serial` 换绑、可选 DeepSeek 视觉修复诊断层（默认 `observe` 仅观察不点击）。
 
 ---
 
@@ -63,7 +75,7 @@ flowchart LR
 | 路径 | 说明 |
 | --- | --- |
 | `oas/` | OAS 电脑端 Python 后端源码、任务模块、模板素材、PP-OCR 模型与回归测试脚本 |
-| `oas/config/ai_recovery.example.yaml` | AI 视觉自愈配置示例（不含任何真实密钥） |
+| `oas/config/ai_recovery.example.yaml` | AI 视觉修复配置示例（不含任何真实密钥） |
 | `oasx/` | OASX Windows 桌面端 Flutter 完整源码（已剔除本地构建缓存与符号文件） |
 | `docs/` | 项目说明资源 |
 | `LICENSE` | GNU General Public License v3.0 |
@@ -88,7 +100,7 @@ flowchart LR
    ```powershell
    python server.py
    ```
-4. 从 [GitHub Releases](https://github.com/Jacklove331-source/OnmyojiAutoScript-Desktop/releases) 或 [GitCode Releases](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Desktop/releases) 下载 `OASX-Desktop-Windows-v0.3.2.zip`，解压运行 `oasx.exe` 即可连接本地后端。
+4. 从 [GitHub Releases](https://github.com/Jacklove331-source/OnmyojiAutoScript-Desktop/releases) 或 [GitCode Releases](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Desktop/releases) 下载 `OASX-Desktop-Windows-v0.3.2-r2.zip`，解压运行 `oasx.exe` 即可连接本地后端。
 5. 将模拟器（推荐 MuMu 12，分辨率 `1280×720` DPI `240`）的 ADB 端口填进配置即可开始挂机。
 
 ### 方式 B：从源码编译 OASX Windows 客户端（`oasx/`）
@@ -100,9 +112,12 @@ flutter build windows --release
 ```
 编译产物位于 `oasx/build/windows/x64/runner/Release/`。
 
-### 运行离线回归自检（无需连接模拟器）
+### 运行回归自检（无需连接模拟器）
+
+Runtime 测试可独立运行；自动阵容与御魂强化专项自检还需已有的本地式神池和御魂工作台数据。
 ```powershell
 cd oas
+python -m unittest discover -s tests/runtime -v
 python tasks/SoulEnhance/selftest_soul_enhance.py
 python module/lineup/selftest_auto_lineup.py
 python tasks/Chess/selftest.py --quick

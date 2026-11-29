@@ -1,4 +1,4 @@
-import 'package:flutter_nb_net/flutter_net.dart';
+import 'package:oasx/core/network/http_client.dart';
 import 'dart:convert';
 
 class ReadmeGithubModel extends BaseNetModel {

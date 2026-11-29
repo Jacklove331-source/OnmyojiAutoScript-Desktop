@@ -9,6 +9,7 @@ from module.ocr.base_ocr import BaseCor, OcrMode, OcrMethod
 from module.ocr.sub_ocr import Full, Single, Digit, DigitCounter, Duration, Quantity
 from module.base.utils.utils import random_normal_distribution_int
 from module.logger import logger
+from module.vision.frame_context import frame_ocr
 
 
 
@@ -32,6 +33,7 @@ class RuleOcr(Digit, DigitCounter, Duration, Single, Full, Quantity):
                 return Quantity.after_process(self, result)
             case _: return result
 
+    @frame_ocr
     def ocr(self, image, keyword=None, exact: bool=False):
 
         match self.mode:

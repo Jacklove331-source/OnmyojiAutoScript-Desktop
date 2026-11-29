@@ -4,6 +4,7 @@
 import re
 from pathlib import Path
 
+from module.config.migrations.v2 import copy_config, delete_config, rename_config
 from module.logger import logger
 
 class ConfigManager:
@@ -65,7 +66,7 @@ class ConfigManager:
     @staticmethod
     def copy(file: str, template: str = 'template') -> None:
         """
-        复制一个配置文件
+        复制一个配置文件（逻辑复制，绝不让两个账号共用同一个 v2 _runtime_state_id）
         :param file:  不带json后缀
         :param template:
         :return:
@@ -77,11 +78,10 @@ class ConfigManager:
             logger.error(f'{file_path} is exists')
             return
 
-        with open(template_path, 'r', encoding='utf-8') as f:
-            template_content = f.read()
-        with open(file_path, 'w', encoding='utf-8') as f:
-            f.write(template_content)
-        logger.info(f'copy {template_path} to {file_path}')
+        if copy_config(template_path, file_path):
+            logger.info(f'copy {template_path} to {file_path}')
+        else:
+            logger.error(f'copy {template_path} to {file_path} failed')
 
 
     @staticmethod
@@ -125,9 +125,10 @@ class ConfigManager:
             logger.error(f'{new_path} is exists')
             return False
         try:
-            old_path.rename(new_path)
-            logger.info(f'rename {old_path} to {new_path}')
-            return True
+            if rename_config(old_path, new_path):
+                logger.info(f'rename {old_path} to {new_path}')
+                return True
+            return False
         except Exception as e:
             logger.error(f'rename {old_path} to {new_path} failed: {e}')
             return False
@@ -135,7 +136,7 @@ class ConfigManager:
     @staticmethod
     def delete(file: str) -> bool:
         """
-        删除一个配置文件
+        删除一个配置文件（同时清理关联的 v2 状态与事务日志）
         :param file:  不带json后缀
         :return: True or False
         """
@@ -145,9 +146,10 @@ class ConfigManager:
             logger.error(f'{file_path} is not exists')
             return False
         try:
-            file_path.unlink()
-            logger.info(f'delete {file_path}')
-            return True
+            if delete_config(file_path):
+                logger.info(f'delete {file_path}')
+                return True
+            return False
         except Exception as e:
             logger.error(f'delete {file_path} failed: {e}')
             return False

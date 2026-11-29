@@ -12,19 +12,19 @@ class Messages extends Translations {
   @override
   Map<String, Map<String, String>> get keys {
     return {
-      'en_US': all_us_translate,
-      'zh_CN': all_cn_translate,
+      'en_US': allUsTranslate,
+      'zh_CN': allCnTranslate,
     };
   }
 
-  late final Map<String, String> all_us_translate = {
+  late final Map<String, String> allUsTranslate = {
     ..._us_base_map,
     ...convertCnToUsMap()
   };
 
   /// Extract the keys from the Chinese map, remove underscores, and capitalize the first letter of each word to use as the English translation
   Map<String, String> convertCnToUsMap() {
-    return all_cn_translate.entries
+    return allCnTranslate.entries
         .where((e) => !_us_base_map.containsKey(e.key))
         .map((e) => MapEntry(
               e.key,
@@ -33,7 +33,7 @@ class Messages extends Translations {
         .toMap();
   }
 
-  late final Map<String, String> all_cn_translate = {
+  late final Map<String, String> allCnTranslate = {
     ..._cn_ui,
     ..._cn_menu,
     ..._cn_script,
@@ -94,9 +94,9 @@ class Messages extends Translations {
 
   bool translateUpdate(String key, String value, {String locale = 'zh-CN'}) {
     if (locale == 'en-US') {
-      all_us_translate[key] = value;
+      allUsTranslate[key] = value;
     } else if (locale == 'zh-CN') {
-      all_cn_translate[key] = value;
+      allCnTranslate[key] = value;
     }
     return true;
   }

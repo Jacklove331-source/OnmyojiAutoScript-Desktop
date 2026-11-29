@@ -19,6 +19,7 @@ from module.device.method.scrcpy import Scrcpy
 from module.device.method.nemu_ipc import NemuIpc
 from module.exception import RequestHumanTakeover, ScriptError
 from module.logger import logger
+from module.runtime.cancel_token import checkpoint
 
 
 class Screenshot(Adb, DroidCast, Scrcpy, Window, NemuIpc):
@@ -92,6 +93,7 @@ class Screenshot(Adb, DroidCast, Scrcpy, Window, NemuIpc):
             pass
 
     def screenshot(self):
+        checkpoint()
         """
         Returns:
             np.ndarray:

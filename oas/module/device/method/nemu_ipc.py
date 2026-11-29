@@ -252,7 +252,7 @@ class NemuIpcImpl:
             return
 
         connect_id = self.ev_run_sync(
-            self.lib.nemu_connect,
+            self._connect_serialized,
             self.nemu_folder, self.instance_id
         )
         if connect_id == 0:
@@ -274,6 +274,13 @@ class NemuIpcImpl:
 
         # logger.info(f'NemuIpc disconnected: {self.connect_id}')
         self.connect_id = 0
+
+    def _connect_serialized(self, *args):
+        # Hold the lock in the executor thread doing the DLL call. An asyncio
+        # timeout does not cancel a running native call or release its mutex.
+        from module.device.transports.pool_lock import emulator_handshake_lock
+        with emulator_handshake_lock():
+            return self.lib.nemu_connect(*args)
 
     def reconnect(self):
         self.disconnect()

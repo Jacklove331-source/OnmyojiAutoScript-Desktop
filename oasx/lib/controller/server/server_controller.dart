@@ -7,18 +7,14 @@ class ServerController extends GetxController with LogMixin {
 
   final log = ''.obs;
   final deployContent = ''.obs;
-  Shell? shell;
-  var shellController = ShellLinesController();
+  LocalBackendHost? _host;
+  final hostState = BackendHostState.stopped.obs;
 
   @override
   void onInit() {
     rootPathServer.value =
         Get.find<SettingsController>().storage.read('rootPathServer') ??
             'Please set OAS root path';
-    shell = getShell;
-    shellController.stream.listen((event) {
-      addLog('INFO: $event');
-    });
     rootPathAuthenticated.value = authenticatePath(rootPathServer.value);
     if (rootPathAuthenticated.value) {
       readDeploy();
@@ -27,6 +23,10 @@ class ServerController extends GetxController with LogMixin {
   }
 
   void updateRootPathServer(String value) {
+    if (hostState.value == BackendHostState.starting ||
+        hostState.value == BackendHostState.probing) return;
+    _host?.detach();
+    _host = null;
     if (authenticatePath(value)) {
       rootPathAuthenticated.value = true;
     } else {
@@ -34,7 +34,6 @@ class ServerController extends GetxController with LogMixin {
     }
     // value = value.replaceAll('\\', '\\\\');
     rootPathServer.value = value;
-    shell = getShell;
     Get.find<SettingsController>()
         .storage
         .write('rootPathServer', rootPathServer.value);
@@ -56,14 +55,8 @@ class ServerController extends GetxController with LogMixin {
       if (!python.existsSync()) {
         return false;
       }
-      // 然后判断git是否存在
-      File git = File('${rootDir.path}/toolkit/Git/cmd/git.exe');
-      if (!git.existsSync()) {
-        return false;
-      }
-      // 然后判断安装器是否存在
-      File installer = File('${rootDir.path}/deploy/installer.py');
-      if (!installer.existsSync()) {
+      File entrypoint = File('${rootDir.path}/server.py');
+      if (!entrypoint.existsSync()) {
         return false;
       }
       // 然后判断deploy是否存在
@@ -79,41 +72,29 @@ class ServerController extends GetxController with LogMixin {
     return true;
   }
 
-  String get pathGit => '${rootPathServer.value}\\toolkit\\Git\\mingw64\\bin"';
-  String get pathPython => '${rootPathServer.value}\\toolkit';
-  String get pathAdb =>
-      '${rootPathServer.value}\\toolkit\\Lib\\site-packages\\adbutils\\binaries';
-  String get pathScripts => '${rootPathServer.value}\\toolkit\\Scripts';
-  Map<String, String> get pathPATH => {
-        'PATH':
-            '${rootPathServer.value},$pathGit,$pathPython,$pathAdb,$pathScripts'
-      };
-  Shell get getShell => Shell(
-        workingDirectory: rootPathServer.value,
-        runInShell: true,
-        environment: pathPATH,
-        stdout: shellController.sink,
-        verbose: false,
-      );
-
-  Future<void> runShell(String command) async {
+  Future<void> run() async {
+    clearLog();
+    final match = RegExp(r'^\s*WebuiPort:\s*(\d+)', multiLine: true)
+        .firstMatch(deployContent.value);
+    final port = int.tryParse(match?.group(1) ?? '') ?? 22288;
+    _host ??= LocalBackendHost(
+        root: rootPathServer.value,
+        port: port,
+        log: addLog,
+        onState: (state) => hostState.value = state);
     try {
-      var result = await shell!.run(command);
-      printInfo(info: result.errText);
-    } on ShellException catch (e) {
-      addLog('ERROR: ${e.toString()}');
+      await _host!.start();
+    } on Object catch (error) {
+      addLog('ERROR: $error');
     }
   }
 
-  void run() {
-    clearLog();
-    shell!.kill();
-    runShell('echo OAS working directory: ').then((value) => null);
-    runShell('pwd').then((value) => null);
-    runShell('python -m deploy.installer').then((value) => null);
-    runShell('echo Start OAS').then((value) => null);
-    runShell('taskkill /f /t /im pythonw.exe').then((value) => null);
-    runShell(".\\toolkit\\pythonw.exe  server.py").then((value) => null);
+  Future<void> stopOwnedBackend() async => _host?.stop();
+
+  @override
+  void onClose() {
+    _host?.detach();
+    super.onClose();
   }
 
   void readDeploy() {
@@ -139,7 +120,10 @@ class ServerController extends GetxController with LogMixin {
     try {
       File file = File(filePath);
       if (file.existsSync()) {
-        file.writeAsStringSync(deployContent.value);
+        file.copySync('$filePath.bak.${DateTime.now().millisecondsSinceEpoch}');
+        final temporary = File('$filePath.tmp');
+        temporary.writeAsStringSync(deployContent.value, flush: true);
+        temporary.renameSync(filePath);
         return;
       } else {
         deployContent.value = 'File not found';

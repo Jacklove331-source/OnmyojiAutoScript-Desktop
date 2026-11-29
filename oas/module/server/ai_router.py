@@ -7,14 +7,25 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
+import time
+import urllib.error
+import urllib.request
 from itertools import islice
 from pathlib import Path
+from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query, Response
+from pydantic import BaseModel
 
-from module.ai_recovery.config import ROOT, load_config
+from module.ai_recovery.config import DEFAULT_CONFIG_PATH, DEFAULT_KEY_FILE, ROOT, load_config
 from module.ai_recovery.reporting import health_report, pending_repairs
+
+try:
+    import yaml
+except ImportError:  # pragma: no cover
+    yaml = None
 
 
 ai_app = APIRouter(prefix='/ai', tags=['ai-recovery'])
@@ -205,3 +216,280 @@ def get_repairs(response: Response, config: str = Query(..., max_length=80)):
         raise
     except Exception:
         raise _unavailable() from None
+
+
+# --------------------- AI 修复 & 统一 API 凭据可视化配置 ---------------------
+
+DEEPSEEK_JSON_PATH = CONFIG_DIR / 'deepseek.json'
+_ALLOWED_SEARCH_PROVIDERS = {'', 'bocha', 'tavily', 'serper'}
+
+
+def _mask_secret(secret: str) -> str:
+    s = str(secret or '').strip()
+    if not s:
+        return ''
+    if len(s) <= 8:
+        return s[:2] + '****'
+    return f'{s[:4]}****{s[-4:]}'
+
+
+def _read_yaml_dict(path: Path) -> dict:
+    if yaml is None or not path.exists():
+        return {}
+    try:
+        raw = yaml.safe_load(path.read_text(encoding='utf-8'))
+        return raw if isinstance(raw, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _write_atomic_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + '.tmp')
+    tmp.write_text(text, encoding='utf-8')
+    os.replace(tmp, path)
+
+
+def _read_deepseek_json() -> dict:
+    if not DEEPSEEK_JSON_PATH.exists():
+        return {}
+    try:
+        raw = json.loads(DEEPSEEK_JSON_PATH.read_text(encoding='utf-8'))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _resolve_key_file_path(cfg) -> Path:
+    kf = Path(getattr(getattr(cfg, 'api', None), 'key_file', '') or DEFAULT_KEY_FILE)
+    if not kf.is_absolute():
+        kf = ROOT / kf
+    return kf
+
+
+def _read_unified_ai_config() -> dict:
+    cfg = load_config(force=True)
+    ds = _read_deepseek_json()
+    api_key = cfg.api_key or str(ds.get('api_key') or '').strip()
+    search_provider = str(ds.get('search_provider') or '').strip().lower()
+    if search_provider not in _ALLOWED_SEARCH_PROVIDERS:
+        search_provider = ''
+    search_key = str(ds.get('search_api_key') or '').strip()
+    if not search_key:
+        for env_k, prov in (('BOCHA_API_KEY', 'bocha'), ('TAVILY_API_KEY', 'tavily'), ('SERPER_API_KEY', 'serper')):
+            val = os.environ.get(env_k, '').strip()
+            if val:
+                search_key = val
+                if not search_provider:
+                    search_provider = prov
+                break
+
+    return {
+        'enabled': bool(cfg.enabled),
+        'mode': cfg.mode if cfg.mode in ('observe', 'auto') else 'observe',
+        'code_repair_enabled': bool(cfg.code_repair.enabled),
+        'base_url': str(cfg.api.base_url or 'https://api.deepseek.com'),
+        'model': str(cfg.api.model or 'deepseek-flash'),
+        'code_repair_model': str(cfg.code_repair.model or 'deepseek-v4-pro'),
+        'lineup_model': str(ds.get('model') or 'deepseek-chat'),
+        'has_api_key': bool(api_key),
+        'api_key_masked': _mask_secret(api_key),
+        'search_provider': search_provider,
+        'has_search_api_key': bool(search_key),
+        'search_api_key_masked': _mask_secret(search_key),
+    }
+
+
+class AiConfigUpdate(BaseModel):
+    enabled: Optional[bool] = None
+    mode: Optional[str] = None
+    code_repair_enabled: Optional[bool] = None
+    base_url: Optional[str] = None
+    model: Optional[str] = None
+    code_repair_model: Optional[str] = None
+    lineup_model: Optional[str] = None
+    api_key: Optional[str] = None
+    clear_api_key: bool = False
+    search_provider: Optional[str] = None
+    search_api_key: Optional[str] = None
+    clear_search_api_key: bool = False
+
+
+class AiConfigTestRequest(BaseModel):
+    base_url: Optional[str] = None
+    model: Optional[str] = None
+    api_key: Optional[str] = None
+
+
+def _validate_base_url(url: str) -> str:
+    cleaned = str(url or '').strip().rstrip('/')
+    if not cleaned or len(cleaned) > 240:
+        raise HTTPException(400, 'API 地址不能为空且长度不能超过 240 字符')
+    if not (cleaned.startswith('https://') or cleaned.startswith('http://')):
+        raise HTTPException(400, 'API 地址必须以 https:// 或 http:// 开头')
+    return cleaned
+
+
+def _validate_model_name(name: str, field_label: str) -> str:
+    cleaned = str(name or '').strip()
+    if not cleaned or len(cleaned) > 120 or any(c.isspace() for c in cleaned):
+        raise HTTPException(400, f'{field_label} 名称格式无效')
+    return cleaned
+
+
+@ai_app.get('/config')
+def get_ai_config(response: Response):
+    """读取 AI 修复与全局大模型 API 配置（密钥严格脱敏，永不返回明文）。"""
+    response.headers['Cache-Control'] = 'no-store'
+    try:
+        return _read_unified_ai_config()
+    except Exception:
+        raise _unavailable() from None
+
+
+@ai_app.put('/config')
+def update_ai_config(body: AiConfigUpdate, response: Response):
+    """保存 AI 修复开关、API 地址、模型与密钥（同时对 AI 修复、自动阵容与御魂画像热生效）。"""
+    response.headers['Cache-Control'] = 'no-store'
+    if yaml is None:
+        raise HTTPException(503, 'PyYAML is required to save AI configuration')
+
+    cfg = load_config(force=True)
+    raw_yaml = _read_yaml_dict(DEFAULT_CONFIG_PATH)
+    api_sec = raw_yaml.get('api') if isinstance(raw_yaml.get('api'), dict) else {}
+    repair_sec = raw_yaml.get('code_repair') if isinstance(raw_yaml.get('code_repair'), dict) else {}
+    raw_yaml['api'] = api_sec
+    raw_yaml['code_repair'] = repair_sec
+
+    if body.enabled is not None:
+        raw_yaml['enabled'] = bool(body.enabled)
+    elif 'enabled' not in raw_yaml:
+        raw_yaml['enabled'] = bool(cfg.enabled)
+
+    if body.mode is not None:
+        m = str(body.mode).strip().lower()
+        if m not in ('auto', 'observe'):
+            raise HTTPException(400, 'mode 仅支持 auto 或 observe')
+        raw_yaml['mode'] = m
+    elif 'mode' not in raw_yaml:
+        raw_yaml['mode'] = cfg.mode
+
+    if body.code_repair_enabled is not None:
+        repair_sec['enabled'] = bool(body.code_repair_enabled)
+
+    base_url = str(api_sec.get('base_url') or cfg.api.base_url or 'https://api.deepseek.com')
+    if body.base_url is not None and body.base_url.strip():
+        base_url = _validate_base_url(body.base_url)
+        api_sec['base_url'] = base_url
+
+    if body.model is not None and body.model.strip():
+        api_sec['model'] = _validate_model_name(body.model, '视觉/修复模型')
+
+    if body.code_repair_model is not None and body.code_repair_model.strip():
+        repair_sec['model'] = _validate_model_name(body.code_repair_model, '代码修复模型')
+
+    # 1) 原子写回 config/ai_recovery.yaml（保留预算、检测器、安全等所有已有字段）
+    _write_atomic_text(
+        DEFAULT_CONFIG_PATH,
+        yaml.safe_dump(raw_yaml, allow_unicode=True, sort_keys=False),
+    )
+
+    # 2) 更新密钥文件 config/ai_recovery.key（留空且未勾选清除则保留原密钥）
+    key_path = _resolve_key_file_path(cfg)
+    ds = _read_deepseek_json()
+    existing_key = cfg.api_key or str(ds.get('api_key') or '').strip()
+    new_key_input = str(body.api_key or '').strip()
+    if body.clear_api_key:
+        if key_path.exists():
+            try:
+                key_path.unlink()
+            except OSError:
+                _write_atomic_text(key_path, '')
+        ds.pop('api_key', None)
+    elif new_key_input:
+        _write_atomic_text(key_path, new_key_input + '\n')
+        ds['api_key'] = new_key_input
+    elif existing_key and not ds.get('api_key'):
+        ds['api_key'] = existing_key
+
+    # 3) 同步 config/deepseek.json（供自动阵容 AI 与御魂强化动态画像共用）
+    ds['base_url'] = base_url
+    if body.lineup_model is not None and body.lineup_model.strip():
+        ds['model'] = _validate_model_name(body.lineup_model, '阵容/御魂模型')
+    else:
+        ds.setdefault('model', 'deepseek-chat')
+
+    if body.search_provider is not None:
+        sp = str(body.search_provider).strip().lower()
+        if sp not in _ALLOWED_SEARCH_PROVIDERS:
+            raise HTTPException(400, '不支持的搜索提供方')
+        ds['search_provider'] = sp
+
+    new_search_key = str(body.search_api_key or '').strip()
+    if body.clear_search_api_key:
+        ds.pop('search_api_key', None)
+    elif new_search_key:
+        ds['search_api_key'] = new_search_key
+
+    _write_atomic_text(DEEPSEEK_JSON_PATH, json.dumps(ds, ensure_ascii=False, indent=2) + '\n')
+
+    # 刷新 ai_recovery 内存缓存使其立即生效
+    load_config(force=True)
+    return _read_unified_ai_config()
+
+
+@ai_app.post('/config/test')
+def test_ai_config(body: AiConfigTestRequest, response: Response):
+    """实时探测大模型 API 连通性与 Key 有效性（发极轻 1-token 请求，报错严格脱敏）。"""
+    response.headers['Cache-Control'] = 'no-store'
+    cfg = load_config(force=True)
+    ds = _read_deepseek_json()
+
+    base_url = _validate_base_url(body.base_url or cfg.api.base_url or ds.get('base_url') or 'https://api.deepseek.com')
+    model = _validate_model_name(body.model or ds.get('model') or cfg.api.model or 'deepseek-chat', '测试模型')
+    api_key = str(body.api_key or '').strip() or cfg.api_key or str(ds.get('api_key') or '').strip()
+    if not api_key:
+        return {'ok': False, 'latency_ms': 0, 'model': model, 'message': '未填写 API Key，请先填写或保存后再测试'}
+
+    url = base_url.rstrip('/') + '/chat/completions'
+    payload = json.dumps({
+        'model': model,
+        'messages': [{'role': 'user', 'content': 'ping'}],
+        'max_tokens': 4,
+        'temperature': 0,
+    }).encode('utf-8')
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={
+            'Content-Type': 'application/json',
+            'Authorization': f'Bearer {api_key}',
+        },
+    )
+    t0 = time.monotonic()
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            status = getattr(resp, 'status', 200)
+            resp.read(4096)
+        ms = int((time.monotonic() - t0) * 1000)
+        return {
+            'ok': True,
+            'latency_ms': ms,
+            'model': model,
+            'message': f'连接成功（HTTP {status}，耗时 {ms} ms）',
+        }
+    except urllib.error.HTTPError as err:
+        ms = int((time.monotonic() - t0) * 1000)
+        code = err.code
+        hint = {
+            401: 'API Key 无效或未授权 (401)',
+            402: '账号余额不足 (402)',
+            403: '无权限访问该模型或接口 (403)',
+            404: '接口地址或模型名称不存在 (404)',
+            429: '请求过于频繁或触发限流 (429)',
+        }.get(code, f'服务端返回错误 (HTTP {code})')
+        return {'ok': False, 'latency_ms': ms, 'model': model, 'message': hint}
+    except Exception as exc:  # noqa: BLE001
+        ms = int((time.monotonic() - t0) * 1000)
+        safe_msg = _text(f'{type(exc).__name__}: {exc}', (api_key,), limit=140)
+        return {'ok': False, 'latency_ms': ms, 'model': model, 'message': f'连接失败: {safe_msg}'}

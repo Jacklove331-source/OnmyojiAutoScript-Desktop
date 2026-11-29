@@ -19,10 +19,10 @@ paho-mqtt==1.6.1
 fastapi==0.104.1
 uvicorn==0.38.0
 websockets==13.1
-zerorpc==0.6.3
 pydantic==2.10.0
 
 # Utils
+filelock==3.13.1
 rich==13.3.5
 pyyaml==6.0
 tqdm==4.65.0
