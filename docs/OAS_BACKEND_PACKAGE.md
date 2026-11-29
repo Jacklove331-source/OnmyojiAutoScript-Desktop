@@ -1,32 +1,34 @@
 # Windows OAS 后端与 OASX 客户端独立包
 
-下载位置：[GitHub Release](https://github.com/Jacklove331-source/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop-r3) / [GitCode 镜像](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop-r3)。
+下载位置：[GitHub Release](https://github.com/Jacklove331-source/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop-r4) / [GitCode 镜像](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop-r4)。
 
-| 文件 | 提供内容 |
-| --- | --- |
-| `OAS-Desktop-Windows-v0.3.2-r3.zip` | OAS Python 后端、Python 3.10、运行依赖、离线 OCR 模型及 ADB 支持文件 |
-| `OASX-Desktop-Windows-v0.3.2-r2.zip` | OASX Windows 桌面客户端 |
+| 文件 | 提供内容 | 大小（字节） |
+| --- | --- | ---: |
+| `OAS-Desktop-Windows-v0.3.2-r4.zip` | OAS 后端、Python 3.10、运行依赖、离线 OCR 模型和 ADB 支持文件 | 347,976,894 |
+| `OASX-Desktop-Windows-v0.3.2-r4.zip` | OASX Windows 桌面客户端 | 14,221,186 |
 
-两个压缩包分别下载、分别完整解压。OAS 后端包大小为 347,962,026 字节，不含 OASX 客户端。
+两个压缩包分别下载、分别完整解压。OAS 后端包不包含 OASX 客户端。
 
 1. 双击 OAS 目录中的 `Start-OAS.bat`，启动 `http://127.0.0.1:22288`，使用期间保持窗口开启。
 2. 在独立的 OASX 目录中双击 `oasx.exe`，连接上述本机地址。
-3. 在客户端设置自己的模拟器 ADB 地址，再执行任务；AI 功能的 API Key 由用户自行填写。
-4. 关闭时先停止任务，再在后端窗口按 Ctrl+C。
+3. 在客户端设置自己的模拟器 ADB 地址，再执行任务。
+4. 在“AI 修复 → API 与模型配置”填写 API 配置，并分别选择三组模型与思考等级，点击“保存配置”。
 
-后端已包含 Python 环境，无需另装 Python 或重复安装依赖。首次启动从公开模板创建 `config/deploy.yaml` 和 `config/oas1.json`，已有配置会保留。默认仅监听本机，不自动执行任务，也不包含个人账号、库存、日志或 API Key。
+模型与思考等级可分别用于视觉修复、代码维修、自动阵容/御魂分析。初始使用 `deepseek-flash` 并开启 `high`；思考等级支持关闭、`low`、`high`、`max`。可刷新当前服务的可用模型，也可输入自定义模型 ID；视觉修复需选择支持图片的模型。
 
-此包为 Release 快照，更新时下载新包，并保留自己的 `config/` 目录。界面使用单独的 OASX 包；此环境不包含旧版 Qt GUI。
+御魂强化现通过游戏的批量入口执行，每批最多六颗，按原评分与分档止损规则处理；整批消耗计入金币保留线检查。详见 [批量执行说明与验证范围](../oas/docs/SOUL_ENHANCE_BATCH_20261129.md)。
+
+后端已包含 Python，无需另装 Python 或重复安装依赖。首次启动从公开模板创建配置，保留已有配置。默认仅监听本机，不自动执行任务，不包含个人账号、库存、日志或 API Key。更新时下载新包并保留自己的 `config/` 目录；界面使用单独的 OASX 包，此环境不包含旧版 Qt GUI。
 
 ## SHA-256
 
 ```text
-f3a329f769b23f898f04abc8e2650e350bf577a667bc0fa18676733e26197901  OAS-Desktop-Windows-v0.3.2-r3.zip
-afa630718da4d8a3d6ab0156072c761b0b395f6e8e7da0578971a13f72aa63ff  OASX-Desktop-Windows-v0.3.2-r2.zip
+a3673fca2f00626d26ffd3e9e3da82c47bcd23f096dbf67b2378377f60f7b6a8  OAS-Desktop-Windows-v0.3.2-r4.zip
+c4897ca0a2d20d209b133cf0f6667d8f9647d765da74b9552471d625f85065ad  OASX-Desktop-Windows-v0.3.2-r4.zip
 ```
 
-Release 另提供对应 `.zip.sha256` 校验文件。PowerShell 可运行 `Get-FileHash -Algorithm SHA256 压缩包路径` 检查。
+Release 另提供对应 `.zip.sha256` 文件。PowerShell 可运行 `Get-FileHash -Algorithm SHA256 压缩包路径` 检查。
 
-本轮验证：AI 修复原有 219 项回归、新增搜索 28 项测试、真实联网取得相关官方异常说明、便携 Python 环境启动/接口/正常关闭、ZIP 完整性与密钥检查。Python、OCR 和运行依赖沿用已验证的 r2 环境。
+调度、模型默认值及思考设置此前通过 31 项专项，AI 修复及搜索通过 247 项回归，Flutter analyze 无问题、Flutter test 57 项通过。新增批量强化路径按要求跳过自动化回归与游戏实机强化，只作源码静态检查与打包；上述此前验证不覆盖新增批量路径。
 
-本轮 OAS 后端更新为 r3，OASX 继续使用独立的 r2 客户端。联网修复说明见 [AI 修复联网参考资料](../oas/docs/AI_RECOVERY_WEB_SEARCH_20261129.md)。
+AI 修复联网说明见 [AI 修复联网参考资料](../oas/docs/AI_RECOVERY_WEB_SEARCH_20261129.md)。

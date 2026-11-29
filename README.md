@@ -8,16 +8,16 @@
 > - **`oas/`**：Python 3.10 自动化调度与任务引擎（64 项日常/周常/活动任务 + 自动御魂强化 + 百鬼棋局稳前四 + 自动阵容适配 + 御魂工作台 + AI 视觉修复）
 > - **`oasx/`**：Flutter Windows 桌面客户端源码（和风界面重构、资产总览、实时日志与全中文词条）
 
-- **Windows 成品下载：OAS 后端 / OASX 客户端分开打包（`v0.3.2-desktop-r3`）**：
-  - **GitHub Releases**：[前往下载 v0.3.2-desktop-r3](https://github.com/Jacklove331-source/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop-r3)
-  - **GitCode 国内极速镜像**：[前往下载 v0.3.2-desktop-r3](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop-r3)
+- **Windows 成品下载：OAS 后端 / OASX 客户端分开打包（`v0.3.2-desktop-r4`）**：
+  - **GitHub Releases**：[前往下载 v0.3.2-desktop-r4](https://github.com/Jacklove331-source/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop-r4)
+  - **GitCode 国内极速镜像**：[前往下载 v0.3.2-desktop-r4](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop-r4)
 
 | 独立压缩包 | 内容 |
 | --- | --- |
-| `OAS-Desktop-Windows-v0.3.2-r3.zip` | OAS 后端、Python 3.10、运行依赖、OCR 模型与 ADB；双击 `Start-OAS.bat` 启动 |
-| `OASX-Desktop-Windows-v0.3.2-r2.zip` | OASX Windows 客户端；解压运行 `oasx.exe` |
+| `OAS-Desktop-Windows-v0.3.2-r4.zip` | OAS 后端、Python 3.10、运行依赖、OCR 模型与 ADB；双击 `Start-OAS.bat` 启动 |
+| `OASX-Desktop-Windows-v0.3.2-r4.zip` | OASX Windows 客户端；解压运行 `oasx.exe` |
 
-本轮 OAS 后端升级为 r3，OASX 客户端继续使用 r2。两个包分别下载、分别解压后配合使用。详细步骤与校验值见 [独立后端包说明](docs/OAS_BACKEND_PACKAGE.md)。
+本轮 OAS 后端和 OASX 客户端均更新为 r4。两个包分别下载、分别解压后配合使用。详细步骤与校验值见 [独立后端包说明](docs/OAS_BACKEND_PACKAGE.md)。
 
 - **姊妹仓库（手机免 Root 后台虚拟屏版）**：
   - [OnmyojiAutoScript-Android (GitHub)](https://github.com/Jacklove331-source/OnmyojiAutoScript-Android) ｜ [GitCode 国内镜像](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Android)
@@ -37,7 +37,7 @@
 - **御魂强化动态画像**：结合社区趋势、本地式神池和御魂库存生成限幅评分修正，默认开启并按日缓存。
 - 修复未知页重复关闭、阵容输入浮层与结界突破冷却误点等稳定性问题。
 
-上述更新已包含在最新源码和 `v0.3.2-desktop-r3` 的两个 Windows 成品包中。OAS 后端与 OASX 客户端独立打包，使用时请同时下载。
+上述更新已包含在最新源码和 `v0.3.2-desktop-r4` 的两个 Windows 成品包中。OAS 后端与 OASX 客户端独立打包，使用时请同时下载。
 
 ---
 
@@ -63,7 +63,7 @@ flowchart LR
 
 ### 1. 自动批量强化御魂（`SoulEnhance` · 平安志 28 条规则）
 - **双模式联动**：支持直接读取本地「御魂工作台」强化草稿，也支持**内置平安志（铁血战士胖虎 v16）28 条分档规则**（低 / 中 / 高三档练度），混合模式先消化草稿再按规则补扫。
-- **贪吃鬼精准阶梯强化与数学止损**：按 `+3 / +6 / +9 / +12 / +15` 阶梯精准喂料（贪吃鬼不足时仅兜底 4★ 青吉鬼，绝不碰六星坯子）；每步自动关闭强化结算浮层、剥离非百分比副属性强化角标粘连并实时计算理论得分上限，达标自动上锁，歪腿自动标记「弃置」（绝不直接奉纳）。
+- **游戏内批量阶梯强化与数学止损**：在整理页左下角「批量强化」中每批提交最多六颗御魂，材料仅用青吉鬼和贪吃鬼经验；按 `+3 / +6 / +9 / +12 / +15` 读取各颗结果并沿用原评分与止损规则，整批消耗通过金币保留线检查后再提交。[新增路径说明及验证范围](oas/docs/SOUL_ENHANCE_BATCH_20261129.md)。
 - **多层安全熔断**：支持「仅试跑预览（0 金币消耗）」、最低金币安全保留线与狗粮耗尽自动停机。
 
 ### 2. 百鬼棋局「随机应变」稳前四优化（`Chess`）
@@ -96,7 +96,7 @@ flowchart LR
 
 ### 方式 A：下载两个独立成品包（推荐）
 
-1. 在上方同一个 Release 页面下载 `OAS-Desktop-Windows-v0.3.2-r3.zip` 和 `OASX-Desktop-Windows-v0.3.2-r2.zip`。
+1. 在上方同一个 Release 页面下载 `OAS-Desktop-Windows-v0.3.2-r4.zip` 和 `OASX-Desktop-Windows-v0.3.2-r4.zip`。
 2. 将两个压缩包分别完整解压。OAS 包已包含 Python 与运行依赖，无需另装 Python 或运行 pip。
 3. 双击 OAS 后端目录中的 `Start-OAS.bat`，保持窗口开启。
 4. 进入单独的 OASX 目录运行 `oasx.exe`，连接 `http://127.0.0.1:22288`。
