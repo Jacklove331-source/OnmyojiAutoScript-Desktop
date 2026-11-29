@@ -14,7 +14,7 @@
   - **GitHub Releases**：[前往下载 v0.3.2-desktop-r2](https://github.com/Jacklove331-source/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop-r2)
   - **GitCode 国内极速镜像**：[前往下载 v0.3.2-desktop-r2](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop-r2)
 - **姊妹仓库（手机免 Root 后台虚拟屏版）**：
-  - [OnmyojiAutoScript-Android (GitHub)](https://github.com/Jacklove331-source/OnmyojiAutoScript-Android) ｜ [GitCode 国内镜像](https://gitcode.com/wrsndm1/oas-private)
+  - [OnmyojiAutoScript-Android (GitHub)](https://github.com/Jacklove331-source/OnmyojiAutoScript-Android) ｜ [GitCode 国内镜像](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Android)
 - **开源协议**：[GNU General Public License v3.0](LICENSE)
 
 ---
