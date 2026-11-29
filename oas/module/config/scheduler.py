@@ -15,6 +15,7 @@ from tasks.Script.config_optimization import ScheduleRule
 
 
 class TaskScheduler:
+    _warned_missing = set()
     filter = Filter(regex=r"(.*)", attr=["command"])
     filter.load(ConfigManual.SCHEDULER_PRIORITY)
 
@@ -36,7 +37,13 @@ class TaskScheduler:
         # 第一种
         if rule == ScheduleRule.FILTER:
             pending_task = TaskScheduler.filter.apply(pending)
-            return pending_task
+            included = {id(task) for task in pending_task}
+            remaining = [task for task in pending if id(task) not in included]
+            missing = {task.command for task in remaining} - TaskScheduler._warned_missing
+            if missing:
+                logger.warning(f'Tasks absent from the fixed priority list were kept at the end: {sorted(missing)}')
+                TaskScheduler._warned_missing.update(missing)
+            return pending_task + remaining
 
         # 第二种
         if rule == ScheduleRule.FIFO:
