@@ -57,13 +57,36 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
   String? _cfgFeedback;
   bool _cfgFeedbackOk = true;
 
-  final _baseUrlCtrl =
-      TextEditingController(text: 'https://api.deepseek.com');
+  final _baseUrlCtrl = TextEditingController(text: 'https://api.deepseek.com');
   final _apiKeyCtrl = TextEditingController();
   final _modelCtrl = TextEditingController(text: 'deepseek-flash');
-  final _repairModelCtrl = TextEditingController(text: 'deepseek-v4-pro');
-  final _lineupModelCtrl = TextEditingController(text: 'deepseek-chat');
+  final _repairModelCtrl = TextEditingController(text: 'deepseek-flash');
+  final _lineupModelCtrl = TextEditingController(text: 'deepseek-flash');
   final _searchKeyCtrl = TextEditingController();
+  bool _reasoningSupported = false;
+  bool _modelsLoading = false;
+  final _thinkingLevels = <String, String>{
+    'vision': 'high',
+    'code': 'high',
+    'lineup': 'high'
+  };
+  final _savedEfforts = <String, String>{
+    'vision': 'high',
+    'code': 'high',
+    'lineup': 'high'
+  };
+  List<Map<String, dynamic>> _modelOptions = [
+    {
+      'id': 'deepseek-flash',
+      'name': 'DeepSeek V4.1 Flash',
+      'input_modalities': ['text', 'image']
+    },
+    {
+      'id': 'deepseek-v4-pro',
+      'name': 'DeepSeek V4 Pro',
+      'input_modalities': ['text']
+    },
+  ];
 
   @override
   void initState() {
@@ -149,6 +172,30 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
   }
 
   void _applyConfigData(Map data) {
+    _reasoningSupported = data['reasoning_settings_supported'] == true;
+    final options = data['model_options'];
+    if (options is List) {
+      final models = options
+          .whereType<Map>()
+          .where((row) => row['id'] is String)
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList();
+      if (models.isNotEmpty) _modelOptions = models;
+    }
+    for (final entry in {
+      'vision': '',
+      'code': 'code_repair_',
+      'lineup': 'lineup_'
+    }.entries) {
+      final effort =
+          data['${entry.value}reasoning_effort']?.toString() ?? 'high';
+      _savedEfforts[entry.key] =
+          const {'low', 'high', 'max'}.contains(effort) ? effort : 'high';
+      _thinkingLevels[entry.key] =
+          data['${entry.value}thinking_enabled'] == false
+              ? 'off'
+              : _savedEfforts[entry.key]!;
+    }
     _cfgEnabled = data['enabled'] == true;
     final mode = data['mode']?.toString() ?? 'auto';
     _cfgMode = (mode == 'observe' || mode == 'auto') ? mode : 'auto';
@@ -204,7 +251,8 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
     }
   }
 
-  Future<void> _saveConfig({bool clearApiKey = false, bool clearSearchKey = false}) async {
+  Future<void> _saveConfig(
+      {bool clearApiKey = false, bool clearSearchKey = false}) async {
     if (!mounted || _cfgSaving) return;
     setState(() {
       _cfgSaving = true;
@@ -223,6 +271,17 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
         'clear_api_key': clearApiKey,
         'clear_search_api_key': clearSearchKey,
       };
+      if (_reasoningSupported) {
+        for (final entry in {
+          'vision': '',
+          'code': 'code_repair_',
+          'lineup': 'lineup_'
+        }.entries) {
+          payload['${entry.value}thinking_enabled'] =
+              _thinkingLevels[entry.key] != 'off';
+          payload['${entry.value}reasoning_effort'] = _savedEfforts[entry.key];
+        }
+      }
       final rawKey = _apiKeyCtrl.text.trim();
       if (!clearApiKey && rawKey.isNotEmpty) {
         payload['api_key'] = rawKey;
@@ -254,7 +313,8 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
         unawaited(_refresh());
       } else {
         final detail = response.data is Map
-            ? (response.data['detail']?.toString() ?? 'HTTP ${response.statusCode}')
+            ? (response.data['detail']?.toString() ??
+                'HTTP ${response.statusCode}')
             : 'HTTP ${response.statusCode}';
         setState(() {
           _cfgFeedbackOk = false;
@@ -285,6 +345,10 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
             ? _lineupModelCtrl.text.trim()
             : _modelCtrl.text.trim(),
       };
+      if (_reasoningSupported) {
+        payload['thinking_enabled'] = _thinkingLevels['lineup'] != 'off';
+        payload['reasoning_effort'] = _savedEfforts['lineup'];
+      }
       final rawKey = _apiKeyCtrl.text.trim();
       if (rawKey.isNotEmpty) {
         payload['api_key'] = rawKey;
@@ -307,7 +371,8 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
         });
       } else {
         final detail = response.data is Map
-            ? (response.data['detail']?.toString() ?? 'HTTP ${response.statusCode}')
+            ? (response.data['detail']?.toString() ??
+                'HTTP ${response.statusCode}')
             : 'HTTP ${response.statusCode}';
         setState(() {
           _cfgFeedbackOk = false;
@@ -389,6 +454,149 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
         borderSide: BorderSide(color: tone.gold, width: 1.4),
       ),
     );
+  }
+
+  Future<void> _refreshModels() async {
+    if (_modelsLoading) return;
+    setState(() => _modelsLoading = true);
+    try {
+      final response = await _client.get<dynamic>('$_serverBase/ai/models');
+      if (!mounted) return;
+      final data = response.data;
+      final rows = data is Map ? data['models'] : null;
+      if (rows is List) {
+        final models = rows
+            .whereType<Map>()
+            .where((row) => row['id'] is String)
+            .map((row) => Map<String, dynamic>.from(row))
+            .toList();
+        if (models.isNotEmpty) {
+          setState(() {
+            _modelOptions = models;
+            _cfgFeedbackOk = true;
+            _cfgFeedback = data is Map && data['source'] == 'api'
+                ? '已读取接口可用模型'
+                : '已读取内置型号，保存 Key 后可刷新接口型号';
+          });
+        }
+      }
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          _cfgFeedbackOk = false;
+          _cfgFeedback = '暂时无法刷新型号，已保留当前列表与选择';
+        });
+    } finally {
+      if (mounted) setState(() => _modelsLoading = false);
+    }
+  }
+
+  Future<void> _customModel(TextEditingController controller) async {
+    var value = controller.text;
+    final selected = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+              title: const Text('输入模型 ID'),
+              content: TextFormField(
+                  initialValue: value,
+                  onChanged: (text) => value = text,
+                  decoration: const InputDecoration(labelText: '模型 ID')),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('取消')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(dialogContext, value.trim()),
+                    child: const Text('确定')),
+              ],
+            ));
+    if (mounted && selected != null && selected.isNotEmpty)
+      setState(() => controller.text = selected);
+  }
+
+  Widget _modelChoice(OasTone tone, String role, String label,
+      TextEditingController controller) {
+    final selected = controller.text;
+    final options = <String, Map<String, dynamic>>{
+      for (final row in _modelOptions) row['id'].toString(): row
+    };
+    options.putIfAbsent(
+        selected, () => {'id': selected, 'name': '$selected（当前自定义）'});
+    final model = options[selected] ?? <String, dynamic>{};
+    final effortInfo = model['effort'];
+    final supported = effortInfo is Map ? effortInfo['supported_levels'] : null;
+    final levels = supported is List
+        ? supported
+            .whereType<String>()
+            .where((value) => const {'low', 'high', 'max'}.contains(value))
+            .toList()
+        : <String>['low', 'high', 'max'];
+    final currentLevel = _thinkingLevels[role] ?? 'high';
+    if (currentLevel != 'off' && !levels.contains(currentLevel))
+      levels.add(currentLevel);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      DropdownButtonFormField<String>(
+        key: ValueKey('$role-model'),
+        value: selected,
+        isExpanded: true,
+        isDense: true,
+        decoration: _fieldDecoration(tone, label: label),
+        items: [
+          ...options.entries.map((entry) {
+            final modalities = entry.value['input_modalities'];
+            final supported = role != 'vision' ||
+                modalities is! List ||
+                modalities.contains('image');
+            final name = entry.value['name']?.toString() ?? entry.key;
+            return DropdownMenuItem(
+                value: entry.key,
+                enabled: supported,
+                child: Text(supported ? name : '$name（不支持图片）',
+                    overflow: TextOverflow.ellipsis));
+          }),
+          const DropdownMenuItem(
+              value: '__custom__', child: Text('手动输入模型 ID…')),
+        ],
+        onChanged: _cfgSaving
+            ? null
+            : (value) {
+                if (value == null) return;
+                if (value == '__custom__') {
+                  unawaited(_customModel(controller));
+                  return;
+                }
+                setState(() => controller.text = value);
+              },
+      ),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<String>(
+        key: ValueKey('$role-reasoning'),
+        value: currentLevel,
+        isExpanded: true,
+        isDense: true,
+        decoration: _fieldDecoration(tone, label: '思考等级'),
+        items: [
+          const DropdownMenuItem(value: 'off', child: Text('普通模式（关闭思考）')),
+          for (final level in levels)
+            DropdownMenuItem(
+                value: level,
+                child: Text({
+                  'low': '低 · low',
+                  'high': '高 · high',
+                  'max': '最高 · max'
+                }[level]!)),
+        ],
+        onChanged: !_reasoningSupported || _cfgSaving
+            ? null
+            : (value) {
+                if (value == null) return;
+                setState(() {
+                  _thinkingLevels[role] = value;
+                  if (value != 'off') _savedEfforts[role] = value;
+                });
+              },
+      ),
+    ]);
   }
 
   Widget _apiConfigPanel(OasTone tone) {
@@ -481,8 +689,7 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
                             DropdownButton<String>(
                               value: _cfgMode,
                               isDense: true,
-                              underline:
-                                  Container(height: 1, color: tone.line),
+                              underline: Container(height: 1, color: tone.line),
                               items: const [
                                 DropdownMenuItem(
                                     value: 'auto', child: Text('自动修复 (auto)')),
@@ -564,33 +771,12 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
                     const SizedBox(height: 12),
                     LayoutBuilder(builder: (context, constraints) {
                       final wide = constraints.maxWidth >= 640;
-                      final m1 = TextField(
-                        controller: _modelCtrl,
-                        style: TextStyle(color: tone.ink, fontSize: 13),
-                        decoration: _fieldDecoration(
-                          tone,
-                          label: '视觉 / 修复模型',
-                          hint: 'deepseek-flash 或 deepseek-chat',
-                        ),
-                      );
-                      final m2 = TextField(
-                        controller: _repairModelCtrl,
-                        style: TextStyle(color: tone.ink, fontSize: 13),
-                        decoration: _fieldDecoration(
-                          tone,
-                          label: '代码维修模型',
-                          hint: 'deepseek-v4-pro 或 deepseek-reasoner',
-                        ),
-                      );
-                      final m3 = TextField(
-                        controller: _lineupModelCtrl,
-                        style: TextStyle(color: tone.ink, fontSize: 13),
-                        decoration: _fieldDecoration(
-                          tone,
-                          label: '自动阵容 / 御魂分析模型',
-                          hint: 'deepseek-chat',
-                        ),
-                      );
+                      final m1 =
+                          _modelChoice(tone, 'vision', '视觉 / 修复模型', _modelCtrl);
+                      final m2 = _modelChoice(
+                          tone, 'code', '代码维修模型', _repairModelCtrl);
+                      final m3 = _modelChoice(
+                          tone, 'lineup', '自动阵容 / 御魂分析模型', _lineupModelCtrl);
                       if (!wide) {
                         return Column(children: [
                           m1,
@@ -600,14 +786,29 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
                           m3,
                         ]);
                       }
-                      return Row(children: [
-                        Expanded(child: m1),
-                        const SizedBox(width: 12),
-                        Expanded(child: m2),
-                        const SizedBox(width: 12),
-                        Expanded(child: m3),
-                      ]);
+                      return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: m1),
+                            const SizedBox(width: 12),
+                            Expanded(child: m2),
+                            const SizedBox(width: 12),
+                            Expanded(child: m3),
+                          ]);
                     }),
+                    const SizedBox(height: 6),
+                    Text(
+                        _reasoningSupported
+                            ? '各组可独立选择模型和思考等级。等级越高通常耗时和用量越多，仍受现有预算限制。'
+                            : '当前后端尚未支持思考设置，更新并重启后端后可选择等级。',
+                        style: TextStyle(color: tone.inkSoft, fontSize: 12)),
+                    Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: _modelsLoading ? null : _refreshModels,
+                          icon: const Icon(Icons.refresh, size: 16),
+                          label: Text(_modelsLoading ? '读取型号中…' : '刷新可用模型'),
+                        )),
                     const SizedBox(height: 12),
                     LayoutBuilder(builder: (context, constraints) {
                       final wide = constraints.maxWidth >= 640;
@@ -624,9 +825,11 @@ class _AiRecoveryViewState extends State<AiRecoveryView> {
                           DropdownMenuItem(
                               value: 'bocha', child: Text('博查搜索 (Bocha API)')),
                           DropdownMenuItem(
-                              value: 'tavily', child: Text('Tavily Search API')),
+                              value: 'tavily',
+                              child: Text('Tavily Search API')),
                           DropdownMenuItem(
-                              value: 'serper', child: Text('Serper Google API')),
+                              value: 'serper',
+                              child: Text('Serper Google API')),
                         ],
                         onChanged: (v) =>
                             setState(() => _searchProvider = v ?? ''),

@@ -52,6 +52,9 @@ class AnalyzeResult:
     payload: dict = field(default_factory=dict)
 
 
+from module.ai_recovery.reasoning import completion_limit
+
+
 class DeepSeekClient:
     def __init__(self, cfg, *, session: requests.Session | None = None):
         self.cfg = cfg
@@ -86,7 +89,8 @@ class DeepSeekClient:
                 },
             ],
             'response_format': {'type': 'json_object'},
-            'max_tokens': int(self.cfg.api.max_tokens),
+            'max_tokens': completion_limit(
+                self.cfg.api.max_tokens,self.cfg.api.thinking,effort or self.cfg.api.reasoning_effort),
             'temperature': float(self.cfg.api.temperature),
             'reasoning_effort': effort or self.cfg.api.reasoning_effort,
         }
@@ -123,7 +127,7 @@ class DeepSeekClient:
                     # remain mandatory, and the shared request budget still applies.
                     payload.pop('response_format', None)
                     if (urlsplit(self.base_url).hostname or '').lower() == 'api.deepseek.com':
-                        payload['thinking'] = {'type': 'disabled'}
+                        payload['thinking'] = {'type': self.cfg.api.thinking}
                     payload['messages'].append({'role':'user','content':
                         '上次没有得到完整正文。请直接输出最短的完整 JSON；保留全部必填字段，actions 可为空，禁止解释。'})
                     continue

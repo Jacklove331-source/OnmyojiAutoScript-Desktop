@@ -43,8 +43,8 @@ def _env_str(name: str, default: str | None = None) -> str | None:
 class ApiConfig:
     base_url: str = 'https://api.deepseek.com'
     model: str = 'deepseek-flash'
-    reasoning_effort: str = 'low'
-    thinking: str = 'disabled'
+    reasoning_effort: str = 'high'
+    thinking: str = 'enabled'
     timeout_s: float = 75.0
     max_retries: int = 2
     max_tokens: int = 900
@@ -193,6 +193,8 @@ class CodeRepairConfig:
     poll_seconds: float = 30.0
     # 代码维修专用模型；为空时沿用 api.model
     model: str = ''
+    reasoning_effort: str = 'high'
+    thinking: str = 'enabled'
     max_model_calls: int = 10
     # 代码维修独立小时额度（与视觉自愈的 budget.per_hour_calls 分开计账）
     per_hour_calls: int = 24
@@ -298,6 +300,11 @@ class AiRecoveryConfig:
     def normalize(self) -> None:
         """把配置限制在安全范围，防止手改 yaml 造成危险值。"""
         self.mode = self.mode if self.mode in ('observe', 'auto') else 'observe'
+        from module.ai_recovery.reasoning import effort,thinking
+        self.api.reasoning_effort = effort(self.api.reasoning_effort)
+        self.api.thinking = thinking(self.api.thinking)
+        self.code_repair.reasoning_effort = effort(self.code_repair.reasoning_effort)
+        self.code_repair.thinking = thinking(self.code_repair.thinking)
         self.web_search.timeout_s = max(2.0, min(float(self.web_search.timeout_s), 15.0))
         self.web_search.cache_hours = max(0.0, min(float(self.web_search.cache_hours), 168.0))
         self.web_search.max_results = max(1, min(int(self.web_search.max_results), 6))
@@ -441,8 +448,8 @@ mode: observe        # observe=只分析不点击；auto=允许执行安全动�
 api:
   base_url: https://api.deepseek.com
   model: deepseek-flash
-  reasoning_effort: low   # low 更省 token；疑难界面可临时改 high
-  thinking: disabled     # 界面恢复直接返回正文，避免思考占满短输出额度
+  reasoning_effort: high # 可在 OASX AI 修复页面选择 low/high/max
+  thinking: enabled
   timeout_s: 75
   max_retries: 2
   max_tokens: 900
@@ -492,6 +499,8 @@ code_repair:
   auto_apply: true
   poll_seconds: 30
   model: ''
+  reasoning_effort: high
+  thinking: enabled
   max_model_calls: 10
   per_hour_calls: 24
   max_attempts: 2

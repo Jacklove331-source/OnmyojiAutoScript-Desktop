@@ -48,11 +48,11 @@ class ModelDefaultsTests(unittest.TestCase):
             self.assertEqual(deepseek.chat_json([],config),{})
         return json.loads(request.call_args.args[0].data)
 
-    def test_official_flash_keeps_the_existing_provider_default_effort(self):
+    def test_official_flash_uses_high_thinking_by_default(self):
         body=self.request_body('https://api.deepseek.com')
         self.assertEqual(body['model'],'deepseek-flash')
-        self.assertNotIn('thinking',body)
-        self.assertNotIn('reasoning_effort',body)
+        self.assertEqual(body['thinking'],{'type':'enabled'})
+        self.assertEqual(body['reasoning_effort'],'high')
 
     def test_other_providers_do_not_receive_deepseek_specific_parameters(self):
         self.assertNotIn('thinking',self.request_body('https://example.invalid/v1'))

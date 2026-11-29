@@ -284,7 +284,16 @@ def _read_unified_ai_config() -> dict:
                     search_provider = prov
                 break
 
+    from module.ai_recovery.reasoning import thinking,effort,default_models
     return {
+        'reasoning_settings_supported': True,
+        'model_options': default_models(),
+        'thinking_enabled': cfg.api.thinking=='enabled',
+        'reasoning_effort': cfg.api.reasoning_effort,
+        'code_repair_thinking_enabled': cfg.code_repair.thinking=='enabled',
+        'code_repair_reasoning_effort': cfg.code_repair.reasoning_effort,
+        'lineup_thinking_enabled': thinking(ds.get('thinking'))=='enabled',
+        'lineup_reasoning_effort': effort(ds.get('reasoning_effort')),
         'enabled': bool(cfg.enabled),
         'mode': cfg.mode if cfg.mode in ('observe', 'auto') else 'observe',
         'code_repair_enabled': bool(cfg.code_repair.enabled),
@@ -301,6 +310,12 @@ def _read_unified_ai_config() -> dict:
 
 
 class AiConfigUpdate(BaseModel):
+    thinking_enabled: Optional[bool] = None
+    reasoning_effort: Optional[str] = None
+    code_repair_thinking_enabled: Optional[bool] = None
+    code_repair_reasoning_effort: Optional[str] = None
+    lineup_thinking_enabled: Optional[bool] = None
+    lineup_reasoning_effort: Optional[str] = None
     enabled: Optional[bool] = None
     mode: Optional[str] = None
     code_repair_enabled: Optional[bool] = None
@@ -316,6 +331,8 @@ class AiConfigUpdate(BaseModel):
 
 
 class AiConfigTestRequest(BaseModel):
+    thinking_enabled: Optional[bool] = None
+    reasoning_effort: Optional[str] = None
     base_url: Optional[str] = None
     model: Optional[str] = None
     api_key: Optional[str] = None
@@ -337,6 +354,50 @@ def _validate_model_name(name: str, field_label: str) -> str:
     return cleaned
 
 
+_MODEL_CATALOG_CACHE = {}
+
+
+@ai_app.get('/models')
+def get_ai_models(response: Response):
+    """Read available model capabilities without exposing provider credentials."""
+    import hashlib
+    from module.ai_recovery.reasoning import default_models,LEVELS
+    response.headers['Cache-Control']='no-store'
+    cfg=load_config(force=True)
+    key=cfg.api_key or str(_read_deepseek_json().get('api_key') or '')
+    if not key:return {'models':default_models(),'source':'built_in','message':'保存 API Key 后可刷新接口型号'}
+    base_url=_validate_base_url(cfg.api.base_url)
+    cache_key=hashlib.sha256((base_url+'|'+key).encode()).hexdigest()
+    cached=_MODEL_CATALOG_CACHE.get(cache_key)
+    if cached and time.monotonic()-cached[0]<60:return {'models':cached[1],'source':'api'}
+    request=urllib.request.Request(base_url+'/models',headers={'Authorization':'Bearer '+key})
+    try:
+        with urllib.request.urlopen(request,timeout=15) as remote:
+            raw=remote.read(1024*1024+1)
+        if len(raw)>1024*1024:raise ValueError('Model catalog too large')
+        data=json.loads(raw)
+        known={row['id']:row for row in default_models()}
+        models=[]
+        for row in (data.get('data') or [])[:100]:
+            if not isinstance(row,dict):continue
+            model_id=str(row.get('id') or '')
+            if not model_id or len(model_id)>120 or any(char.isspace() for char in model_id):continue
+            if key in model_id:continue
+            fallback=known.get(model_id,{})
+            source_effort=row.get('effort') if isinstance(row.get('effort'),dict) else fallback.get('effort',{})
+            levels=[value for value in source_effort.get('supported_levels',LEVELS) if value in LEVELS] or list(LEVELS)
+            item={'id':model_id,'name':str(row.get('name') or fallback.get('name') or model_id).replace(key,'[redacted]')[:100],
+                  'effort':{'supported_levels':levels,'default_level':source_effort.get('default_level','high')}}
+            modalities=row.get('input_modalities',fallback.get('input_modalities'))
+            if isinstance(modalities,list):item['input_modalities']=[value for value in modalities if value in ('text','image')]
+            models.append(item)
+        if not models:raise ValueError('Empty model catalog')
+        _MODEL_CATALOG_CACHE[cache_key]=(time.monotonic(),models)
+        return {'models':models,'source':'api'}
+    except Exception:
+        raise HTTPException(503,'暂时无法读取接口型号，已保留当前选择与内置列表') from None
+
+
 @ai_app.get('/config')
 def get_ai_config(response: Response):
     """读取 AI 修复与全局大模型 API 配置（密钥严格脱敏，永不返回明文）。"""
@@ -353,6 +414,10 @@ def update_ai_config(body: AiConfigUpdate, response: Response):
     response.headers['Cache-Control'] = 'no-store'
     if yaml is None:
         raise HTTPException(503, 'PyYAML is required to save AI configuration')
+    from module.ai_recovery.reasoning import LEVELS
+    for value in (body.reasoning_effort,body.code_repair_reasoning_effort,body.lineup_reasoning_effort):
+        if value is not None and value not in LEVELS:
+            raise HTTPException(400,'思考等级仅支持 low / high / max')
 
     cfg = load_config(force=True)
     raw_yaml = _read_yaml_dict(DEFAULT_CONFIG_PATH)
@@ -360,6 +425,10 @@ def update_ai_config(body: AiConfigUpdate, response: Response):
     repair_sec = raw_yaml.get('code_repair') if isinstance(raw_yaml.get('code_repair'), dict) else {}
     raw_yaml['api'] = api_sec
     raw_yaml['code_repair'] = repair_sec
+    for section,enabled,level in ((api_sec,body.thinking_enabled,body.reasoning_effort),
+                                  (repair_sec,body.code_repair_thinking_enabled,body.code_repair_reasoning_effort)):
+        if enabled is not None:section['thinking']='enabled' if enabled else 'disabled'
+        if level is not None:section['reasoning_effort']=level
 
     if body.enabled is not None:
         raw_yaml['enabled'] = bool(body.enabled)
@@ -387,6 +456,10 @@ def update_ai_config(body: AiConfigUpdate, response: Response):
 
     if body.code_repair_model is not None and body.code_repair_model.strip():
         repair_sec['model'] = _validate_model_name(body.code_repair_model, '代码修复模型')
+    from urllib.parse import urlsplit
+    if ((urlsplit(base_url).hostname or '').lower()=='api.deepseek.com'
+            and str(api_sec.get('model') or cfg.api.model)=='deepseek-v4-pro'):
+        raise HTTPException(400,'V4 Pro 不支持图片；视觉修复请选择支持图片的 Flash 模型')
 
     # 1) 原子写回 config/ai_recovery.yaml（保留预算、检测器、安全等所有已有字段）
     _write_atomic_text(
@@ -414,6 +487,9 @@ def update_ai_config(body: AiConfigUpdate, response: Response):
 
     # 3) 同步 config/deepseek.json（供自动阵容 AI 与御魂强化动态画像共用）
     ds['base_url'] = base_url
+    if body.lineup_thinking_enabled is not None:
+        ds['thinking']='enabled' if body.lineup_thinking_enabled else 'disabled'
+    if body.lineup_reasoning_effort is not None:ds['reasoning_effort']=body.lineup_reasoning_effort
     if body.lineup_model is not None and body.lineup_model.strip():
         ds['model'] = _validate_model_name(body.lineup_model, '阵容/御魂模型')
     else:
@@ -458,6 +534,16 @@ def test_ai_config(body: AiConfigTestRequest, response: Response):
         'max_tokens': 4,
         'temperature': 0,
     }).encode('utf-8')
+    from module.ai_recovery.reasoning import completion_limit
+    selected_thinking=cfg.api.thinking if body.thinking_enabled is None else ('enabled' if body.thinking_enabled else 'disabled')
+    selected_effort=body.reasoning_effort or cfg.api.reasoning_effort
+    if selected_effort not in ('low','high','max'):raise HTTPException(400,'思考等级仅支持 low / high / max')
+    from urllib.parse import urlsplit
+    if (urlsplit(base_url).hostname or '').lower()=='api.deepseek.com':
+        data=json.loads(payload)
+        data.update(thinking={'type':selected_thinking},reasoning_effort=selected_effort,
+                    max_tokens=completion_limit(32,selected_thinking,selected_effort))
+        payload=json.dumps(data).encode('utf-8')
     req = urllib.request.Request(
         url,
         data=payload,

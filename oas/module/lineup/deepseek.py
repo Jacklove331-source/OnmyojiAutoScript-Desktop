@@ -13,6 +13,8 @@ import json
 import os
 import time
 import urllib.request
+from urllib.parse import urlsplit
+from module.ai_recovery.reasoning import effort,thinking,completion_limit
 
 DEFAULT_BASE_URL = 'https://api.deepseek.com'
 DEFAULT_MODEL = 'deepseek-flash'
@@ -78,6 +80,9 @@ def load_config(path: str = CONFIG_PATH) -> dict:
         'temperature': float(data.get('temperature') or 0.2),
         'search_provider': str(data.get('search_provider') or ''),
         'search_api_key': str(data.get('search_api_key') or ''),
+        'thinking': thinking(data.get('thinking')),
+        'reasoning_effort': effort(data.get('reasoning_effort')),
+        'max_tokens': max(200,min(int(data.get('max_tokens') or 4000),32768)),
     }
 
 
@@ -103,12 +108,18 @@ def chat_json(messages, config: dict | None = None) -> dict:
         raise RuntimeError(
             'DeepSeek api_key 未配置：请在 config/deepseek.json 填写 api_key，'
             '或设置环境变量 DEEPSEEK_API_KEY')
-    body = json.dumps({
+    payload = {
         'model': cfg['model'],
         'messages': messages,
         'temperature': cfg['temperature'],
         'response_format': {'type': 'json_object'},
-    }).encode('utf-8')
+    }
+    if (urlsplit(cfg['base_url']).hostname or '').lower()=='api.deepseek.com':
+        mode=thinking(cfg.get('thinking'))
+        level=effort(cfg.get('reasoning_effort'))
+        payload.update(thinking={'type':mode},reasoning_effort=level,
+                       max_tokens=completion_limit(cfg.get('max_tokens') or 4000,mode,level))
+    body = json.dumps(payload).encode('utf-8')
     url = cfg['base_url'].rstrip('/') + '/chat/completions'
 
     last_error = None

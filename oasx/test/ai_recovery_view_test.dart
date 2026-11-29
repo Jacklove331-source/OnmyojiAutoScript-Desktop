@@ -53,10 +53,17 @@ ResponseBody aiConfig({bool hasKey = true, String masked = 'sk-a****9999'}) =>
       'enabled': true,
       'mode': 'auto',
       'code_repair_enabled': true,
+      'reasoning_settings_supported': true,
+      'thinking_enabled': true,
+      'reasoning_effort': 'high',
+      'code_repair_thinking_enabled': true,
+      'code_repair_reasoning_effort': 'high',
+      'lineup_thinking_enabled': true,
+      'lineup_reasoning_effort': 'high',
       'base_url': 'https://api.deepseek.com',
       'model': 'deepseek-flash',
-      'code_repair_model': 'deepseek-v4-pro',
-      'lineup_model': 'deepseek-chat',
+      'code_repair_model': 'deepseek-flash',
+      'lineup_model': 'deepseek-flash',
       'has_api_key': hasKey,
       'api_key_masked': hasKey ? masked : '',
       'search_provider': '',
@@ -80,6 +87,84 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   }
+
+  testWidgets('model and reasoning choices are saved independently',
+      (tester) async {
+    Map? saved;
+    final client = Dio()
+      ..httpClientAdapter = HealthAdapter((req, _) async {
+        if (req.path.endsWith('/ai/health')) return health('oas3');
+        if (req.path.endsWith('/ai/config')) {
+          if (req.method == 'PUT') saved = Map.from(req.data as Map);
+          return aiConfig();
+        }
+        return ResponseBody.fromString('{}', 404);
+      });
+    await tester.pumpWidget(view(client));
+    await flush(tester);
+    expect(find.byKey(const ValueKey('vision-model')), findsOneWidget);
+    expect(find.byKey(const ValueKey('code-model')), findsOneWidget);
+    expect(find.byKey(const ValueKey('lineup-model')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('code-model')));
+    await tester.tap(find.byKey(const ValueKey('code-model')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('DeepSeek V4 Pro').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('code-reasoning')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('最高 · max').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('lineup-reasoning')));
+    await tester.tap(find.byKey(const ValueKey('lineup-reasoning')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('低 · low').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('保存配置'));
+    await tester.tap(find.text('保存配置'));
+    await flush(tester);
+    expect(saved?['model'], 'deepseek-flash');
+    expect(saved?['reasoning_effort'], 'high');
+    expect(saved?['code_repair_model'], 'deepseek-v4-pro');
+    expect(saved?['code_repair_reasoning_effort'], 'max');
+    expect(saved?['lineup_reasoning_effort'], 'low');
+    expect(saved?['thinking_enabled'], true);
+    expect(saved?.containsKey('api_key'), false);
+    await dispose(tester);
+  });
+
+  testWidgets('refreshes model catalog without changing current choices',
+      (tester) async {
+    final adapter = HealthAdapter((req, _) async {
+      if (req.path.endsWith('/ai/models'))
+        return jsonResp({
+          'source': 'api',
+          'models': [
+            {
+              'id': 'deepseek-flash',
+              'name': 'DeepSeek V4.1 Flash',
+              'input_modalities': ['text', 'image']
+            },
+            {
+              'id': 'deepseek-v4-pro',
+              'name': 'DeepSeek V4 Pro',
+              'input_modalities': ['text']
+            },
+          ]
+        });
+      return req.path.endsWith('/ai/config') ? aiConfig() : health('oas3');
+    });
+    final client = Dio()..httpClientAdapter = adapter;
+    await tester.pumpWidget(view(client));
+    await flush(tester);
+    await tester.ensureVisible(find.text('刷新可用模型'));
+    await tester.tap(find.text('刷新可用模型'));
+    await flush(tester);
+    expect(
+        adapter.requests.where((req) => req.path.endsWith('/ai/models')).length,
+        1);
+    expect(find.text('已读取接口可用模型'), findsOneWidget);
+    await dispose(tester);
+  });
 
   testWidgets('reads the selected account and AI config cleanly',
       (tester) async {
@@ -193,6 +278,8 @@ void main() {
         return aiConfig(hasKey: true, masked: 'sk-n****8888');
       }
       if (req.path.endsWith('/ai/config/test') && req.method == 'POST') {
+        expect((req.data as Map)['thinking_enabled'], true);
+        expect((req.data as Map)['reasoning_effort'], 'high');
         return jsonResp({
           'ok': true,
           'latency_ms': 185,

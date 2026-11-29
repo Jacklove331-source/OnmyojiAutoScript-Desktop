@@ -112,8 +112,10 @@ class BudgetGuard:
 
     def _reservation_cost(self) -> float:
         # Conservative input allowance plus the configured output ceiling.
+        from module.ai_recovery.reasoning import completion_limit
+        output_limit=completion_limit(self.cfg.api.max_tokens,self.cfg.api.thinking,self.cfg.api.reasoning_effort)
         worst_case = (6000 * self.cfg.budget.price_input_cny_per_mtok
-                      + self.cfg.api.max_tokens * self.cfg.budget.price_output_cny_per_mtok) / 1_000_000
+                      + output_limit * self.cfg.budget.price_output_cny_per_mtok) / 1_000_000
         return max(float(self.cfg.budget.reservation_cny), worst_case)
 
     def reserve(self, *, model: str = '', task: str = '') -> tuple[bool, str]:

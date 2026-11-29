@@ -63,7 +63,8 @@ class RepairAgent:
         if cfg.code_repair.model:
             self.api_cfg.api.model=cfg.code_repair.model.strip()
         self.api_cfg.api.max_tokens=cfg.code_repair.max_output_tokens
-        self.api_cfg.api.thinking='disabled'
+        self.api_cfg.api.thinking=cfg.code_repair.thinking
+        self.api_cfg.api.reasoning_effort=cfg.code_repair.reasoning_effort
         self.api_cfg.budget.per_incident_calls=cfg.code_repair.max_model_calls
         # 代码维修独立小时额度：与视觉自愈分开计账，且不少于单次维修的最大步数
         self.api_cfg.budget.per_hour_calls=max(int(cfg.code_repair.per_hour_calls),
@@ -100,11 +101,13 @@ class RepairAgent:
             for step in range(cfg.max_model_calls):
                 allowed,reason=guard.reserve(model=self.api_cfg.api.model)
                 if not allowed:raise RepairDeferredError('代码维修预算暂缓: '+reason)
+                from module.ai_recovery.reasoning import completion_limit
                 payload={'model':self.api_cfg.api.model,'messages':messages,'tools':TOOLS,'tool_choice':'auto',
-                         'max_tokens':cfg.max_output_tokens,'temperature':0}
+                         'max_tokens':completion_limit(cfg.max_output_tokens,self.api_cfg.api.thinking,self.api_cfg.api.reasoning_effort),
+                         'temperature':0,'reasoning_effort':self.api_cfg.api.reasoning_effort}
                 from urllib.parse import urlsplit
                 if (urlsplit(self.api_cfg.api.base_url).hostname or '').lower()=='api.deepseek.com':
-                    payload['thinking']={'type':'disabled'}
+                    payload['thinking']={'type':self.api_cfg.api.thinking}
                 data=self.client._post(payload,secret)
                 usage=estimate_cost(data.get('usage') or {},self.api_cfg)
                 usage.model=self.api_cfg.api.model
@@ -117,10 +120,15 @@ class RepairAgent:
                 if choices[0].get('finish_reason')=='length':raise AiBadResponse('维修输出被截断，未应用')
                 if not calls:
                     if not str(message.get('content') or '').strip():raise AiBadResponse('empty repair content')
-                    messages.append({'role':'assistant','content':str(message['content'])[:4000]})
+                    assistant={'role':'assistant','content':str(message['content'])[:4000]}
+                    if self.api_cfg.api.thinking=='enabled':
+                        assistant['reasoning_content']=message.get('reasoning_content') or ''
+                    messages.append(assistant)
                     messages.append({'role':'user','content':'请调用工具完成定位、补丁和回归；无法修复时调用 finish。'})
                     continue
                 assistant={'role':'assistant','content':message.get('content'),'tool_calls':calls}
+                if self.api_cfg.api.thinking=='enabled':
+                    assistant['reasoning_content']=message.get('reasoning_content') or ''
                 messages.append(assistant)
                 for number,call in enumerate(calls):
                     name=(call.get('function') or {}).get('name','')
