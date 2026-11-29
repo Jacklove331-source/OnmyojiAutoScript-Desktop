@@ -1,5 +1,3 @@
-<img src="docs/assets/notice-personal-use.svg" alt="偏向自用 仅供分享参考" width="920">
-
 > **🔴 偏向自用 仅供分享参考**
 
 ---
