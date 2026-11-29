@@ -8,16 +8,16 @@
 > - **`oas/`**：Python 3.10 自动化调度与任务引擎（64 项日常/周常/活动任务 + 自动御魂强化 + 百鬼棋局稳前四 + 自动阵容适配 + 御魂工作台 + AI 视觉修复）
 > - **`oasx/`**：Flutter Windows 桌面客户端源码（和风界面重构、资产总览、实时日志与全中文词条）
 
-- **Windows 成品下载：OAS 后端 / OASX 客户端分开打包（`v0.3.2-desktop-r2`）**：
-  - **GitHub Releases**：[前往下载 v0.3.2-desktop-r2](https://github.com/Jacklove331-source/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop-r2)
-  - **GitCode 国内极速镜像**：[前往下载 v0.3.2-desktop-r2](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop-r2)
+- **Windows 成品下载：OAS 后端 / OASX 客户端分开打包（`v0.3.2-desktop-r3`）**：
+  - **GitHub Releases**：[前往下载 v0.3.2-desktop-r3](https://github.com/Jacklove331-source/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop-r3)
+  - **GitCode 国内极速镜像**：[前往下载 v0.3.2-desktop-r3](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Desktop/releases/tag/v0.3.2-desktop-r3)
 
 | 独立压缩包 | 内容 |
 | --- | --- |
-| `OAS-Desktop-Windows-v0.3.2-r2.zip` | OAS 后端、Python 3.10、运行依赖、OCR 模型与 ADB；双击 `Start-OAS.bat` 启动 |
+| `OAS-Desktop-Windows-v0.3.2-r3.zip` | OAS 后端、Python 3.10、运行依赖、OCR 模型与 ADB；双击 `Start-OAS.bat` 启动 |
 | `OASX-Desktop-Windows-v0.3.2-r2.zip` | OASX Windows 客户端；解压运行 `oasx.exe` |
 
-两个包分别下载、分别解压后配合使用。详细步骤与校验值见 [独立后端包说明](docs/OAS_BACKEND_PACKAGE.md)。
+本轮 OAS 后端升级为 r3，OASX 客户端继续使用 r2。两个包分别下载、分别解压后配合使用。详细步骤与校验值见 [独立后端包说明](docs/OAS_BACKEND_PACKAGE.md)。
 
 - **姊妹仓库（手机免 Root 后台虚拟屏版）**：
   - [OnmyojiAutoScript-Android (GitHub)](https://github.com/Jacklove331-source/OnmyojiAutoScript-Android) ｜ [GitCode 国内镜像](https://gitcode.com/wrsndm1/OnmyojiAutoScript-Android)
@@ -34,7 +34,7 @@
 - **御魂强化动态画像**：结合社区趋势、本地式神池和御魂库存生成限幅评分修正，默认开启并按日缓存。
 - 修复未知页重复关闭、阵容输入浮层与结界突破冷却误点等稳定性问题。
 
-上述更新已包含在最新源码和 `v0.3.2-desktop-r2` 的两个 Windows 成品包中。OAS 后端与 OASX 客户端独立打包，使用时请同时下载。
+上述更新已包含在最新源码和 `v0.3.2-desktop-r3` 的两个 Windows 成品包中。OAS 后端与 OASX 客户端独立打包，使用时请同时下载。
 
 ---
 
@@ -93,7 +93,7 @@ flowchart LR
 
 ### 方式 A：下载两个独立成品包（推荐）
 
-1. 在上方同一个 Release 页面下载 `OAS-Desktop-Windows-v0.3.2-r2.zip` 和 `OASX-Desktop-Windows-v0.3.2-r2.zip`。
+1. 在上方同一个 Release 页面下载 `OAS-Desktop-Windows-v0.3.2-r3.zip` 和 `OASX-Desktop-Windows-v0.3.2-r2.zip`。
 2. 将两个压缩包分别完整解压。OAS 包已包含 Python 与运行依赖，无需另装 Python 或运行 pip。
 3. 双击 OAS 后端目录中的 `Start-OAS.bat`，保持窗口开启。
 4. 进入单独的 OASX 目录运行 `oasx.exe`，连接 `http://127.0.0.1:22288`。
