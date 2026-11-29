@@ -176,6 +176,7 @@ class AiRecovery:
         actions_used = 0
         action_deadline = None
         max_attempts = 1 + int(self.cfg.safety.replan_attempts)
+        web_search = None
         if isinstance(self.client, DeepSeekClient):
             self.client.request_guard = guard
         for attempt in range(max_attempts):
@@ -190,6 +191,15 @@ class AiRecovery:
                     result.message += f'；停止重试：{reason}'
                     return result
                 return self._budget_skip(anomaly, reason)
+            if web_search is None and self.cfg.web_search.enabled:
+                try:
+                    from module.ai_recovery.web_search import RecoveryWebSearch
+                    web_search = RecoveryWebSearch(self.cfg, root=self.evidence.root).for_fault({
+                        'task': anomaly.task, 'error': anomaly.detail, 'anomaly': anomaly.type})
+                    self.evidence.save_json(folder, 'web_search.json', web_search)
+                    logger.info(f'[AI联网] 参考资料 {len(web_search["items"])} 条；状态={web_search["status"]}')
+                except Exception:
+                    web_search = {'status': 'unavailable', 'items': [], 'untrusted': True}
             attempt_dir = folder / f'attempt_{attempt + 1:02d}'
             attempt_dir.mkdir(parents=True, exist_ok=True)
             # Always use fresh pixels, including when the previous plan failed.
@@ -210,6 +220,8 @@ class AiRecovery:
             context['attempted_recoveries'] = self._attempted[-5:]
             context['attempt'] = attempt + 1
             context['failed_plans'] = self.learning.feedback(self._case_id)
+            if web_search is not None:
+                context['web_search'] = web_search
             api_image, crop_pixels = self._prepare_view(image, anomaly, context)
             # 本地 OCR 辅助视觉上下文：对实际送模型的视图提取，保证坐标与 view 一致
             hints = self._extract_ocr_hints(api_image)

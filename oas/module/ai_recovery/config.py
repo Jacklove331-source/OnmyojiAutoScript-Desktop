@@ -210,6 +210,15 @@ class CodeRepairConfig:
 
 
 @dataclass
+class WebSearchConfig:
+    enabled: bool = True
+    timeout_s: float = 6.0
+    cache_hours: float = 24.0
+    max_results: int = 4
+    max_queries: int = 2
+
+
+@dataclass
 class AiRecoveryConfig:
     enabled: bool = False
     mode: str = 'observe'  # observe | auto
@@ -221,6 +230,7 @@ class AiRecoveryConfig:
     learning: LearningConfig = field(default_factory=LearningConfig)
     code_repair: CodeRepairConfig = field(default_factory=CodeRepairConfig)
     templates: TemplateConfig = field(default_factory=TemplateConfig)
+    web_search: WebSearchConfig = field(default_factory=WebSearchConfig)
     config_name: str = 'oas'
     source_path: str = ''
     # 不参与 asdict 的运行时密钥
@@ -281,12 +291,17 @@ class AiRecoveryConfig:
         _merge_dataclass(cfg.learning, data.get('learning') or {})
         _merge_dataclass(cfg.code_repair, data.get('code_repair') or {})
         _merge_dataclass(cfg.templates, data.get('templates') or {})
+        _merge_dataclass(cfg.web_search, data.get('web_search') or {})
         cfg.normalize()
         return cfg
 
     def normalize(self) -> None:
         """把配置限制在安全范围，防止手改 yaml 造成危险值。"""
         self.mode = self.mode if self.mode in ('observe', 'auto') else 'observe'
+        self.web_search.timeout_s = max(2.0, min(float(self.web_search.timeout_s), 15.0))
+        self.web_search.cache_hours = max(0.0, min(float(self.web_search.cache_hours), 168.0))
+        self.web_search.max_results = max(1, min(int(self.web_search.max_results), 6))
+        self.web_search.max_queries = max(1, min(int(self.web_search.max_queries), 3))
         self.api.timeout_s = max(5.0, min(float(self.api.timeout_s), 300.0))
         self.api.max_retries = max(0, min(int(self.api.max_retries), 4))
         self.api.max_tokens = max(200, min(int(self.api.max_tokens), 4000))
@@ -435,6 +450,12 @@ api:
   image_quality: 68
   send_full_screen: true
   include_ocr_hints: true
+web_search:
+  enabled: true       # 界面诊断与代码维修检索公开参考资料；复用可选搜索服务配置
+  timeout_s: 6
+  cache_hours: 24
+  max_results: 4
+  max_queries: 2
 budget:
   reservation_cny: 0.03
   per_incident_calls: 2

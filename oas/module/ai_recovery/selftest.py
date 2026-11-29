@@ -89,6 +89,7 @@ def base_config(**over) -> AiRecoveryConfig:
         'mode': 'auto',
         # 离线自检不跑真实 OCR 引擎；OCR 上下文由专门用例 mock _ocr_boxes 验证
         'api': {'include_ocr_hints': False},
+        'web_search': {'enabled': False},  # 离线回归由专门用例模拟联网资料
         'budget': {'per_incident_calls': 2, 'per_hour_calls': 10, 'per_day_calls': 30,
                    'per_day_cny': 5.0},
         'detector': {'cooldown_s': 0, 'max_incidents_per_key': 5, 'stale_frame_s': 10,
